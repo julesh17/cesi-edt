@@ -187,8 +187,8 @@
             </div>
         </div>
         <div class="group-tabs">
-            <button class="group-tab active" onclick="switchGroup('p1')">Promo P1</button>
-            <button class="group-tab" onclick="switchGroup('p2')">Promo P2</button>
+{% for key in promos %}<button class="group-tab {{ 'active' if loop.first else '' }}" data-promo="{{ key }}" onclick="switchGroup('{{ key }}')">Promo {{ key|upper }}</button>{% endfor %}
+
         </div>
     </div>
 </header>
@@ -226,8 +226,8 @@ let currentGroup    = 'p1';
 let currentSubgroup = 'all'; // 'all' ou un label de groupe ex: 'G 1'
 let currentView     = 'week';
 let currentDate     = new Date();
-let allEvents       = { p1: [], p2: [] };
-let dataLoaded      = { p1: false, p2: false };
+let allEvents = {}, dataLoaded = {};
+
 
 const EVENT_COLORS = [
     { bg:'#eff6ff', border:'#2563eb', text:'#1d4ed8' },
@@ -327,7 +327,7 @@ function setView(v) {
 function switchGroup(g) {
     currentGroup = g;
     currentSubgroup = 'all';
-    document.querySelectorAll('.group-tab').forEach((b,i) => b.classList.toggle('active', ['p1','p2'][i]===g));
+    document.querySelectorAll('.group-tab').forEach((b,i) => b.classList.toggle('active', b.dataset.promo===g));
     renderAfterLoad();
 }
 

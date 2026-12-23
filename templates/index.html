@@ -263,11 +263,16 @@
                 <h5 class="fw-bold mb-1">Nouveau Planning</h5>
                 <p class="text-muted small mb-0">Ajoutez une nouvelle promotion pour gérer son planning et générer des liens ICS.</p>
             </div>
-            <form action="/create" method="post" class="d-flex gap-2 w-100" style="max-width: 620px;">
+<form action="/create" method="post" class="d-grid gap-2 w-100" style="max-width:620px;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))">
                 <input type="text" name="promo_name" class="form-control form-control-apple"
                        placeholder="Nom (ex: FISA 29 S3E A4)" required>
                 <input type="text" name="school_year" class="form-control form-control-apple"
                        placeholder="Année (ex: 2025-2026)" style="max-width: 200px;" required>
+<input class="form-control" name="analytical_code" placeholder="Code analytique (facultatif)" aria-label="Code analytique" value="">
+<input class="form-control" name="manager_name" placeholder="Nom du responsable" aria-label="Responsable" value="">
+<select class="form-select" name="slots_per_day" aria-label="Créneaux par jour">
+{% for n in [4,6] %}<option value="{{ n }}" >{{ n }} créneaux par jour</option>{% endfor %}
+</select>
                 <button type="submit" class="btn btn-primary-apple text-nowrap">
                     <i class="bi bi-plus-lg"></i> Créer
                 </button>
@@ -275,21 +280,21 @@
         </div>
     </div>
 
-    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center mb-4 fade-in-up delay-1">
-        <h3 class="section-title mb-3 mb-sm-0">Vos Promotions</h3>
-        <div class="d-flex gap-2">
-            <a href="/?filter=all" class="btn btn-sm {% if current_filter != 'my' %}btn-primary-apple{% else %}btn-view{% endif %}" style="padding: 6px 14px; border-radius: 20px;">
-                Tous
-            </a>
-            <a href="/?filter=my" class="btn btn-sm {% if current_filter == 'my' %}btn-primary-apple{% else %}btn-view{% endif %}" style="padding: 6px 14px; border-radius: 20px;">
-                Mes promos
-            </a>
-        </div>
-    </div>
+<h3 class="section-title mb-3">Promotions</h3>
+<div class="d-flex flex-wrap gap-2 mb-4 align-items-center">
+<input id="search" type="search" class="form-control form-control-apple" style="flex:1 1 320px" aria-label="Rechercher une promotion" placeholder="Nom, code analytique, année, responsable, créateur…">
+<select id="scope" class="form-select w-auto" aria-label="Afficher">
+{% for key,label in [('all','Toutes les actives'),('my','Mes promos'),('favorites','★ Favoris'),('archives','Archives'),('any','Toutes, archives incluses')] %}
+<option value="{{ key }}" {% if current_filter == key %}selected{% endif %}>{{ label }}</option>
+{% endfor %}
+</select><span id="results" class="small text-muted" role="status"></span>
+</div>
 
     <div class="row">
         {% for p in plannings %}
-        <div class="col-lg-6 col-xl-4 mb-4 fade-in-up delay-2">
+<div class="col-lg-6 col-xl-4 mb-4 fade-in-up delay-2" data-card
+ data-search="{{ p.name }} {{ p.year }} {{ p.analytical_code or '' }} {{ p.manager_name or '' }} {{ p.creator or '' }} {{ p.slug }}"
+ data-my="{{ 1 if p.creator == user else 0 }}" data-favorite="{{ 1 if p.favorite else 0 }}" data-archive="{{ 1 if p.archived else 0 }}">
             <div class="card card-apple h-100">
 
                 <div class="card-header-clean d-flex justify-content-between align-items-start">
@@ -298,7 +303,7 @@
                         <div class="d-flex gap-2 mt-1">
                             <span class="badge-year d-inline-block">{{ p.year }}</span>
                             <span class="badge-year d-inline-block" title="Créateur">
-                                <i class="bi bi-person-fill"></i> {{ p.creator or 'julesh17' }}
+                                <i class="bi bi-person-fill"></i> {{ p.creator or 'Non renseigné' }}
                             </span>
                         </div>
                     </div>
@@ -316,30 +321,43 @@
                 </div>
 
                 <div class="card-body-clean">
-
+<div class="d-flex align-items-center gap-2 mb-3">
+<form method="post" action="/manage/{{ p.slug }}/{{ 'unfavorite' if p.favorite else 'favorite' }}">
+<button class="btn btn-sm btn-outline-primary" title="{{ 'Retirer des favoris' if p.favorite else 'Ajouter aux favoris' }}" aria-pressed="{{ 'true' if p.favorite else 'false' }}">{{ '★ Favori' if p.favorite else '☆ Favori' }}</button></form>
+<span class="small">{{ p.slots_per_day or 4 }} créneaux / jour{% if p.archived %} · Archivée{% endif %}</span></div>
+{% if p.analytical_code or p.manager_name %}<p class="small">{{ p.analytical_code or '' }}{% if p.manager_name %} · Responsable {{ p.manager_name }}{% endif %}</p>{% endif %}
+{% if user == p.creator %}
+<details class="mb-3"><summary class="small fw-bold text-primary">Gérer la promotion</summary>
+<form method="post" action="/manage/{{ p.slug }}/edit" class="d-grid gap-2 my-3">
+<label>Nom<input class="form-control" name="promo_name" value="{{ p.name }}" required></label>
+<label>Année<input class="form-control" name="school_year" value="{{ p.year }}" required></label>
+<input class="form-control" name="analytical_code" placeholder="Code analytique (facultatif)" aria-label="Code analytique" value="{{ p.analytical_code or '' }}">
+<input class="form-control" name="manager_name" placeholder="Nom du responsable" aria-label="Responsable" value="{{ p.manager_name or '' }}">
+<select class="form-select" name="slots_per_day" aria-label="Créneaux par jour">
+{% for n in [4,6] %}<option value="{{ n }}" {% if p.slots_per_day == n %}selected{% endif %}>{{ n }} créneaux par jour</option>{% endfor %}
+</select>
+<small>Le format s’applique au prochain import et aux raccourcis du planificateur. Les séances existantes gardent leurs horaires.</small>
+<button class="btn btn-primary btn-sm">Enregistrer</button></form>
+<form action="/manage/{{ p.slug }}/{{ 'restore' if p.archived else 'archive' }}" method="post"><button class="btn btn-sm btn-outline-secondary">{{ 'Désarchiver' if p.archived else 'Archiver' }}</button></form>
+<details class="mt-3"><summary class="small text-danger">Supprimer définitivement</summary>
+<form action="/manage/{{ p.slug }}/delete" method="post" class="d-grid gap-2 my-2">
+<label class="small">Les séances et les liens ICS seront supprimés. Recopiez « {{ p.name }} » pour confirmer.
+<input class="form-control" name="confirmation" autocomplete="off" required></label>
+<button class="btn btn-danger btn-sm">Confirmer la suppression</button></form></details>
+</details>{% endif %}
+{% for n in range(1,(p.promo_count or 2)+1) %}
                     <div class="mb-3">
-                        <label class="small text-muted fw-bold mb-1 d-block" style="font-size: 11px;">GROUPE P1</label>
+                        <label class="small text-muted fw-bold mb-1 d-block" style="font-size: 11px;">GROUPE P{{ n }}</label>
                         <div class="input-group-code">
                             <input type="text" readonly class="form-control"
-                                   value="https://edt.cesi-tools.workers.dev/ics/{{ p.slug }}/p1.ics"
-                                   id="link-p1-{{ p.slug }}">
-                            <button class="btn-copy" onclick="copyToClipboard('link-p1-{{ p.slug }}', this)" title="Copier le lien">
+                                   value="https://edt.cesi-tools.workers.dev/ics/{{ p.slug }}/p{{ n }}.ics"
+                                   id="link-p{{ n }}-{{ p.slug }}">
+                            <button class="btn-copy" onclick="copyToClipboard('link-p{{ n }}-{{ p.slug }}', this)" title="Copier le lien">
                                 <i class="bi bi-clipboard"></i>
                             </button>
                         </div>
                     </div>
-
-                    <div class="mb-4">
-                        <label class="small text-muted fw-bold mb-1 d-block" style="font-size: 11px;">GROUPE P2</label>
-                        <div class="input-group-code">
-                            <input type="text" readonly class="form-control"
-                                   value="https://edt.cesi-tools.workers.dev/ics/{{ p.slug }}/p2.ics"
-                                   id="link-p2-{{ p.slug }}">
-                            <button class="btn-copy" onclick="copyToClipboard('link-p2-{{ p.slug }}', this)" title="Copier le lien">
-                                <i class="bi bi-clipboard"></i>
-                            </button>
-                        </div>
-                    </div>
+{% endfor %}
 
                     <details class="ics-subgroup-options mb-4" data-planning-slug="{{ p.slug }}">
                         <summary>
@@ -352,7 +370,7 @@
                         </div>
                     </details>
 
-                    <form action="/upload/{{ p.slug }}" method="post" enctype="multipart/form-data" class="mb-3">
+                    <form data-excel action="/upload/{{ p.slug }}" method="post" enctype="multipart/form-data" class="mb-3">
                         <label class="small text-muted fw-bold mb-2 d-flex align-items-center" style="font-size: 11px;">
                             <i class="bi bi-file-earmark-spreadsheet me-1"></i> METTRE À JOUR (.xlsx)
                         </label>
@@ -412,6 +430,49 @@
 
 <script>
     // Comme dans le calendrier et le tableau de bord, les noms des groupes
+    const searchBox = document.getElementById('search'), scope = document.getElementById('scope');
+    function normalizeSearch(s) {
+        return s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+    }
+    function filterCards(){
+        const words = normalizeSearch(searchBox.value).split(/ +/);
+        let count = 0;
+        for(const card of document.querySelectorAll('[data-card]')){
+            const d = card.dataset, archived = d.archive === '1';
+            const allow = {any:true,archives:archived,all:!archived,my:!archived && d.my==='1',favorites:!archived && d.favorite==='1'};
+            const value=normalizeSearch(d.search);
+            card.hidden = !allow[scope.value] || !words.every(w=>value.includes(w));
+            if(!card.hidden) count++;
+        }
+        document.getElementById('results').textContent=count ? count+' résultat'+(count>1?'s':'') : 'Aucun résultat';
+    }
+    searchBox.addEventListener('input',filterCards);
+    scope.addEventListener('change',filterCards);
+    filterCards();
+
+    document.querySelectorAll('form[data-excel]').forEach(form=>{
+        form.addEventListener('submit',async e=>{
+            e.preventDefault();
+            if(!confirm('L’import remplace toutes les séances. Les promos sans onglet EDT dans ce classeur seront retirées. Continuer ?'))return;
+            const button=form.querySelector('button');
+            const status=form.querySelector('[role=status]')||document.createElement('p');
+            status.setAttribute('role','status');
+            status.className='small mt-2 text-muted';
+            status.textContent='Vérification du classeur…';
+            form.append(status);
+            button.disabled=true;
+            try {
+                const response=await fetch(form.action,{method:'POST',body:new FormData(form)});
+                if(response.ok){location.assign(response.url);return;}
+                const data=await response.json().catch(()=>({}));
+                throw new Error(typeof data.detail==='string'?data.detail:'Import impossible. Vérifiez le classeur et votre connexion.');
+            } catch(error) {
+                status.className='small mt-2 text-danger';
+                status.textContent=error.message;
+                button.disabled=false;
+            }
+        });
+    });
     // proviennent des séances enregistrées et ne sont pas limités à G1/G2.
     document.querySelectorAll('.ics-subgroup-options').forEach(details => {
         details.addEventListener('toggle', () => {
@@ -434,7 +495,7 @@
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const groups = await response.json();
             list.replaceChildren();
-            for (const promo of ['p1', 'p2']) {
+            for (const promo of Object.keys(groups)) {
                 const section = document.createElement('div');
                 section.className = promo === 'p1' ? 'ics-subgroup-promo mb-3' : 'ics-subgroup-promo';
                 const title = document.createElement('div');

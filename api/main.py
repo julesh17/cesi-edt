@@ -19,7 +19,7 @@ from supabase import create_client, Client
 import pandas as pd
 import pytz
 from dateutil import parser as dtparser
-from openpyxl import load_workbook
+
 
 # ==========================================
 # 1. CONFIGURATION
@@ -28,13 +28,13 @@ from openpyxl import load_workbook
 def log_msg(msg: str):
     print(f"[LOG VERCEL] {msg}")
 
-SUPABASE_URL = "https://dlxqgelylxcakrmbkyun.supabase.co"
-SUPABASE_KEY = "sb_publishable_mgjSTslsZ_ObnIRxCL10AQ_ix5NSBpz"
+import secrets
+SUPABASE_URL = os.getenv("SUPABASE_URL", "https://dlxqgelylxcakrmbkyun.supabase.co")
+SUPABASE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+if os.getenv("VERCEL") and not (SUPABASE_KEY and os.getenv("SESSION_SECRET")):
+    raise RuntimeError("Configurer SUPABASE_SERVICE_ROLE_KEY et SESSION_SECRET sur Vercel")
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
-try:
-    supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-except Exception as e:
-    log_msg(f"Error initializing Supabase: {e}")
 
 app = FastAPI()
 
@@ -43,7 +43,7 @@ templates = Jinja2Templates(directory="templates")
 
 app.add_middleware(
     SessionMiddleware,
-    secret_key="SECRET_SESSION_A_CHANGER_POUR_PROD",
+    secret_key=os.getenv("SESSION_SECRET") or secrets.token_hex(32),
     same_site="lax",
     https_only=True
 )
@@ -108,7 +108,7 @@ def to_time(x):
 
 
 def to_date(x):
-    if x is None:
+    if x is None or pd.isna(x):
         return None
     if isinstance(x, pd.Timestamp):
         return x.to_pydatetime().date()
@@ -127,18 +127,26 @@ def to_date(x):
 
 
 def get_merged_map(xls_fileobj, sheet_name):
-    wb = load_workbook(xls_fileobj, data_only=True)
-    if sheet_name not in wb.sheetnames:
-        return {}
-    ws = wb[sheet_name]
-    merged_map = {}
-    for merged in ws.merged_cells.ranges:
-        r1, r2 = merged.min_row, merged.max_row
-        c1, c2 = merged.min_col, merged.max_col
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                merged_map[(r - 1, c - 1)] = (r1 - 1, c1 - 1, r2 - 1, c2 - 1)
-    return merged_map
+    # Lire seulement les fusions, sans reconstruire tous les onglets pour chaque promo.
+    from openpyxl.utils import range_boundaries
+    from xml.etree import ElementTree as ET
+    from zipfile import ZipFile
+    import posixpath
+    result = {}
+    with ZipFile(xls_fileobj) as archive:
+        sheets = ET.fromstring(archive.read("xl/workbook.xml"))
+        sheet = next(s for s in sheets.findall(".//{*}sheet") if s.get("name") == sheet_name)
+        rid = sheet.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id")
+        rels = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+        target = next(r.get("Target") for r in rels if r.get("Id") == rid)
+        path = posixpath.normpath(posixpath.join("xl", target)).lstrip("/")
+        root = ET.fromstring(archive.read(path))
+        for merge in root.findall(".//{*}mergeCell"):
+            left, top, right, bottom = range_boundaries(merge.get("ref"))
+            bounds = (top-1, left-1, bottom-1, right-1)
+            for col in range(left-1, right):
+                result[top-1, col] = bounds
+    return result
 
 
 def find_week_rows(df):
@@ -168,16 +176,13 @@ def find_slot_rows(df):
     ]
 
 
-def parse_sheet_to_events_json(file_content: bytes, sheet_name: str) -> List[dict]:
+def parse_sheet_to_events_json(file_content: bytes, sheet_name: str, slots=None) -> List[dict]:
     file_io = io.BytesIO(file_content)
     try:
         df = pd.read_excel(file_io, sheet_name=sheet_name, header=None)
-    except ValueError:
-        log_msg(f"Feuille {sheet_name} introuvable.")
-        return []
-    except Exception as e:
-        log_msg(f"Erreur lecture Excel: {e}")
-        return []
+    except Exception as exc:
+        raise HTTPException(422, f"Lecture impossible de {sheet_name}") from exc
+
 
     file_io.seek(0)
     merged_map = get_merged_map(file_io, sheet_name)
@@ -187,10 +192,22 @@ def parse_sheet_to_events_json(file_content: bytes, sheet_name: str) -> List[dic
     h_rows = find_slot_rows(df)
 
     log_msg(f"[{sheet_name}] Semaines trouvées: {len(s_rows)}, Créneaux trouvés: {len(h_rows)}")
-
+    if slots:
+        if not s_rows or not h_rows:
+            raise HTTPException(422, f"{sheet_name} : semaines ou créneaux absents.")
+        for week, stop in zip(s_rows, s_rows[1:] + [nrows]):
+            labels = [re.sub(r"\s+", "", df.iat[i,0]).upper() for i in h_rows if week < i < stop]
+            if labels != [f"H{i+1}" for i in range(slots)]:
+                raise HTTPException(422, f"{sheet_name}, ligne {week+1} : H1 à H{slots} attendus. Vérifiez le format choisi.")
+            dates = [to_date(x) for x in df.iloc[week+1]]
+            if not any(dates) or any(not dates[col] for col in range(1, min(ncols,11), 2) if pd.notna(df.iat[week,col])):
+                raise HTTPException(422, f"{sheet_name}, ligne {week+2} : dates absentes, recalculez le classeur dans Excel.")
     raw_events = []
 
-    for r in h_rows:
+
+    for index, r in enumerate(h_rows):
+        limit = h_rows[index+1] if index+1 < len(h_rows) else nrows
+        limit = min(limit, next((w for w in s_rows if w > r), nrows))
         p_candidates = [s for s in s_rows if s <= r]
         if not p_candidates:
             continue
@@ -219,7 +236,7 @@ def parse_sheet_to_events_json(file_content: bytes, sheet_name: str) -> List[dic
                 if (r + 2) < nrows:
                     for off in range(2, 6):
                         idx = r + off
-                        if idx >= nrows:
+                        if idx >= limit:
                             break
                         t = df.iat[idx, col]
                         if t is None or pd.isna(t):
@@ -234,17 +251,17 @@ def parse_sheet_to_events_json(file_content: bytes, sheet_name: str) -> List[dic
                 stop_idx = None
                 for off in range(1, 12):
                     idx = r + off
-                    if idx >= nrows:
+                    if idx >= limit:
                         break
                     if is_time_like(df.iat[idx, col]):
                         stop_idx = idx
                         break
                 if stop_idx is None:
-                    stop_idx = min(r + 7, nrows)
+                    stop_idx = min(r + 7, limit)
 
                 desc_parts = []
                 for idx in range(r + 1, stop_idx):
-                    if idx >= nrows:
+                    if idx >= limit:
                         break
                     cell = df.iat[idx, col]
                     if pd.isna(cell) or cell is None:
@@ -262,9 +279,11 @@ def parse_sheet_to_events_json(file_content: bytes, sheet_name: str) -> List[dic
                 start_val, end_val = None, None
                 for off in range(1, 13):
                     idx = r + off
-                    if idx >= nrows:
+                    if idx >= limit:
                         break
                     v = df.iat[idx, col]
+                    if pd.isna(v) and col != c and merged_map.get((idx,col)) is not None:
+                        v = df.iat[idx,c]
                     if is_time_like(v):
                         if start_val is None:
                             start_val = v
@@ -273,6 +292,8 @@ def parse_sheet_to_events_json(file_content: bytes, sheet_name: str) -> List[dic
                             break
 
                 if start_val is None or end_val is None:
+                    if slots:
+                        raise HTTPException(422, f"{sheet_name}, ligne {r+1}, colonne {col+1} : horaires manquants.")
                     continue
 
                 start_t, end_t = to_time(start_val), to_time(end_val)
@@ -284,6 +305,8 @@ def parse_sheet_to_events_json(file_content: bytes, sheet_name: str) -> List[dic
                     continue
                 dtstart = datetime.combine(d, start_t)
                 dtend = datetime.combine(d, end_t)
+                if slots and dtend <= dtstart:
+                    raise HTTPException(422, f"{sheet_name}, ligne {r+1} : fin antérieure au début.")
 
                 gl = normalize_group_label(df.iat[group_row, col] if group_row < nrows else None)
                 gl_next = normalize_group_label(df.iat[group_row, col + 1] if (col + 1) < ncols else None)
@@ -633,6 +656,11 @@ def parse_maquette_sheet(file_content: bytes) -> List[dict]:
         total    = safe_float(row.iloc[12]) if df.shape[1] > 12 else None
         comment  = str(row.iloc[13]).strip() if df.shape[1] > 13 and pd.notna(row.iloc[13]) else ""
         coeff    = safe_float(row.iloc[14]) if df.shape[1] > 14 else None
+        if df.shape[1] >= 16 and str(df.iat[1, 13]).strip().lower() == "total":
+            cm_td = sum(safe_float(row.iloc[k]) or 0 for k in (8,9))
+            tp, autonomie, examen, total = [safe_float(row.iloc[k]) for k in range(10,14)]
+            comment = str(row.iloc[14]) if pd.notna(row.iloc[14]) else ""
+            coeff = safe_float(row.iloc[15])
 
         rows_out.append({
             "subject":    subj,
@@ -797,7 +825,7 @@ def parse_opus_targets(group_value: str) -> List[dict]:
     Convertit le groupe Opus en cible interne.
 
     Exemples :
-      - « Groupe session complète » -> P1 et P2 ;
+      - « Groupe session complète » -> toutes les promos ;
       - « Promo 1 Groupe 2 » -> P1 / G 2 ;
       - « Promo 2 » -> toute la P2.
     """
@@ -811,9 +839,10 @@ def parse_opus_targets(group_value: str) -> List[dict]:
         return [
             {"promo": "p1", "subgroup": None},
             {"promo": "p2", "subgroup": None},
+            {"promo": "p3", "subgroup": None},
         ]
 
-    promo_match = re.search(r"promo\s*([12])", lowered)
+    promo_match = re.search(r"promo\s*([123])\b", lowered)
     if not promo_match:
         return []
 
@@ -1236,6 +1265,7 @@ def inject_rooms_into_events(
     events_p1: List[dict],
     events_p2: List[dict],
     room_entries: List[dict],
+    events_p3=None,
 ) -> dict:
     """
     Met à jour uniquement les salles.
@@ -1245,13 +1275,14 @@ def inject_rooms_into_events(
     """
     calendar_start, calendar_end = calendar_bounds(
         events_p1,
-        events_p2,
+        (events_p2 or []) + (events_p3 or []),
     )
 
     if not calendar_start or not calendar_end:
         return {
             "events_p1": events_p1 or [],
             "events_p2": events_p2 or [],
+            "events_p3": events_p3 or [],
             "parsed_rooms": len(room_entries or []),
             "usable_rooms": 0,
             "matched_events": 0,
@@ -1335,13 +1366,14 @@ def inject_rooms_into_events(
         events_p2 or [],
         "p2",
     )
-
+    new_p3, matched_p3 = update_event_list(events_p3 or [], "p3")
     return {
         "events_p1": new_p1,
         "events_p2": new_p2,
+        "events_p3": new_p3,
         "parsed_rooms": len(room_entries or []),
         "usable_rooms": len(usable_entries),
-        "matched_events": matched_p1 + matched_p2,
+        "matched_events": matched_p1 + matched_p2 + matched_p3,
         "unmatched_rooms": sum(
             1 for used in entry_used if not used
         ),
@@ -1538,20 +1570,42 @@ def convert_updated_at(plannings: list) -> list:
                 pass
     return plannings
 
+EVENT_COLUMNS = "promo_count, slots_per_day, events_p1, events_p2, events_p3"
+
+def promo_keys(row):
+    return [f"p{i+1}" for i in range(row.get("promo_count") or 2)]
+
+def calendar_data(row):
+    return {"promo_count": len(promo_keys(row)), "slots_per_day": row.get("slots_per_day") or 4,
+            **{f"events_{p}": row.get(f"events_{p}") or [] for p in promo_keys(row)}}
+
+def edt_sheets(names):
+    sheets = {}
+    for name in names:
+        match = re.fullmatch(r"EDT\s*P\s*(\d+)", name.strip(), re.I)
+        if match:
+            number = int(match[1])
+            if number in sheets or number not in (1,2,3):
+                raise HTTPException(422, "Seuls EDT P1, EDT P2 et EDT P3 sont acceptés, sans doublon.")
+            sheets[number] = name
+    if not sheets or sorted(sheets) != list(range(1, len(sheets)+1)):
+        raise HTTPException(422, "Onglets attendus à partir de EDT P1, sans numéro manquant.")
+    return [sheets[i] for i in sorted(sheets)]
+
 
 @app.get("/", response_class=HTMLResponse)
-async def home(request: Request, filter: str = "my"):
+async def home(request: Request, filter: str = "all"):
     user = get_current_user(request)
     if not user:
         return RedirectResponse(url="/login", status_code=303)
 
-    query = supabase.table("plannings").select("slug, name, year, updated_at, creator")
+    fields = "slug, name, year, updated_at, creator, analytical_code, manager_name, archived, slots_per_day, promo_count"
+    plannings = convert_updated_at(supabase.table("plannings").select(fields).order("name").execute().data)
+    favorites = {r["slug"] for r in supabase.table("planning_favorites").select("slug").eq("username",user).execute().data}
+    for p in plannings:
+        p["favorite"] = p["slug"] in favorites
+    plannings.sort(key=lambda p: not p["favorite"])
 
-    if filter == "my":
-        query = query.eq("creator", user)
-
-    response = query.execute()
-    plannings = convert_updated_at(response.data)
 
     return templates.TemplateResponse(request, "index.html", {
         "user": user,
@@ -1628,21 +1682,55 @@ async def logout(request: Request):
 
 # --- ACTIONS CALENDRIER ---
 
+def metadata(form):
+    name, year = (str(form.get(k) or "").strip() for k in ("promo_name","school_year"))
+    slots = form.get("slots_per_day","4")
+    if not name or not year or slots not in ("4","6"):
+        raise HTTPException(422, "Nom, année et 4 ou 6 créneaux requis.")
+    return dict(name=name, year=year, slots_per_day=int(slots),
+                analytical_code=str(form.get("analytical_code") or "").strip() or None,
+                manager_name=str(form.get("manager_name") or "").strip() or None)
+
 @app.post("/create")
-async def create_calendar(request: Request, promo_name: str = Form(...), school_year: str = Form(...)):
-    user = get_current_user(request)
-    if not user:
-        return RedirectResponse("/login")
-
-    slug = f"{promo_name}-{school_year}".lower().replace(" ", "-")
-    data = {"slug": slug, "name": promo_name, "year": school_year, "creator": user}
-    try:
-        supabase.table("plannings").insert(data).execute()
-        log_msg(f"Nouveau planning créé: {slug} par {user}")
-    except Exception as e:
-        log_msg(f"Erreur création (existe probablement déjà): {e}")
-
+async def create_calendar(request: Request):
+    user = require_authenticated_user_for_api(request)
+    data = metadata(await request.form())
+    slug = re.sub(r"[^a-z0-9-]+", "-", (data["name"]+"-"+data["year"]).lower()).strip("-")
+    if not slug:
+        slug = secrets.token_hex(8)
+    if supabase.table("plannings").select("slug").eq("slug",slug).execute().data:
+        slug += "-" + secrets.token_hex(4)
+    supabase.table("plannings").insert(dict(data, slug=slug, creator=user)).execute()
     return RedirectResponse("/", status_code=303)
+
+@app.post("/manage/{slug}/{action}")
+async def manage(slug: str, action: str, request: Request):
+    user = require_authenticated_user_for_api(request)
+    form = await request.form()
+    rows = supabase.table("plannings").select("creator, name").eq("slug",slug).execute().data
+    if not rows:
+        raise HTTPException(404, "Planning introuvable")
+    if action in ("favorite", "unfavorite"):
+        favorites = supabase.table("planning_favorites")
+        if action == "favorite":
+            favorites.upsert(dict(username=user, slug=slug)).execute()
+        else:
+            favorites.delete().eq("username",user).eq("slug",slug).execute()
+    else:
+        if rows[0]["creator"] != user:
+            raise HTTPException(403, "Action réservée au créateur.")
+        table = supabase.table("plannings")
+        if action == "delete":
+            if form.get("confirmation") != rows[0]["name"]:
+                raise HTTPException(422, "Recopiez le nom exact pour confirmer la suppression.")
+            query = table.delete().eq("name",rows[0]["name"])
+        elif action in ("archive","restore","edit"):
+            changes = metadata(form) if action == "edit" else {"archived": action=="archive"}
+            query = table.update(dict(changes, updated_at=datetime.now(PARIS_TZ).isoformat()))
+        else:
+            raise HTTPException(404)
+        query.eq("slug",slug).eq("creator",user).execute()
+    return RedirectResponse("/?filter=archives" if action=="archive" else "/",status_code=303)
 
 
 @app.post("/upload/{slug}")
@@ -1659,7 +1747,7 @@ async def upload_excel(slug: str, request: Request, file: UploadFile = File(...)
     try:
         existing_res = (
             supabase.table("plannings")
-            .select("events_p1, events_p2")
+            .select(EVENT_COLUMNS)
             .eq("slug", slug)
             .execute()
         )
@@ -1678,38 +1766,28 @@ async def upload_excel(slug: str, request: Request, file: UploadFile = File(...)
         )
 
     try:
-        xls = pd.ExcelFile(io.BytesIO(content))
-        log_msg(f"Feuilles disponibles: {xls.sheet_names}")
-    except Exception as e:
-        log_msg(f"Erreur lecture feuilles: {e}")
+        with pd.ExcelFile(io.BytesIO(content)) as xls:
+            sheets = edt_sheets(xls.sheet_names)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(422,"Classeur Excel illisible.") from exc
 
-    events_p1 = parse_sheet_to_events_json(content, "EDT P1")
-    events_p2 = parse_sheet_to_events_json(content, "EDT P2")
+    slots = existing_planning.get("slots_per_day") or 4
+    updates = {f"events_p{i}": [] for i in (1,2,3)}
+    for index, sheet in enumerate(sheets,1):
+        field = f"events_p{index}"
+        events = parse_sheet_to_events_json(content, sheet, slots)
+        updates[field] = preserve_rooms_from_existing_events(
+            events, existing_planning.get(field) or [], promo_label=f"P{index}")
     maquette_data = parse_maquette_sheet(content)
     teachers_data = parse_teachers_sheet(content)
 
-    # Réappliquer uniquement les salles issues de l'ancienne version.
-    # Matière et enseignants ne participent jamais à la correspondance.
-    events_p1 = preserve_rooms_from_existing_events(
-        events_p1,
-        existing_planning.get("events_p1", []) or [],
-        promo_label="P1"
-    )
-    events_p2 = preserve_rooms_from_existing_events(
-        events_p2,
-        existing_planning.get("events_p2", []) or [],
-        promo_label="P2"
-    )
-
-    log_msg(
-        f"Events trouvés - P1: {len(events_p1)}, P2: {len(events_p2)}, "
-        f"Maquette: {len(maquette_data)}, Enseignants: {len(teachers_data)}"
-    )
 
     try:
         supabase.table("plannings").update({
-            "events_p1": events_p1,
-            "events_p2": events_p2,
+            **updates, "promo_count": len(sheets),
+
             "maquette_data": maquette_data,
             "teachers_data": teachers_data,
             "updated_at": datetime.now(PARIS_TZ).isoformat()
@@ -1750,7 +1828,7 @@ async def inject_rooms_from_opus(
 
         result = (
             supabase.table("plannings")
-            .select("events_p1, events_p2")
+            .select(EVENT_COLUMNS)
             .ilike("slug", slug)
             .execute()
         )
@@ -1765,12 +1843,13 @@ async def inject_rooms_from_opus(
         events_p1 = current.get("events_p1", []) or []
         events_p2 = current.get("events_p2", []) or []
 
-        room_entries = parse_opus_pdf_rooms(content)
+        room_entries = [entry for entry in parse_opus_pdf_rooms(content)
+                        if entry["promo"] in promo_keys(current)]
 
         inject_result = inject_rooms_into_events(
             events_p1,
             events_p2,
-            room_entries,
+            room_entries, current.get("events_p3"),
         )
 
         (
@@ -1778,6 +1857,7 @@ async def inject_rooms_from_opus(
             .update({
                 "events_p1": inject_result["events_p1"],
                 "events_p2": inject_result["events_p2"],
+                "events_p3": inject_result["events_p3"],
                 "updated_at": datetime.now(PARIS_TZ).isoformat(),
             })
             .eq("slug", slug)
@@ -1820,7 +1900,7 @@ async def get_teacher_ics_file(slug: str, teacher: str, request: Request):
     try:
         res = (
             supabase.table("plannings")
-            .select("events_p1, events_p2, teachers_data")
+            .select(EVENT_COLUMNS + ", teachers_data")
             .ilike("slug", slug)
             .execute()
         )
@@ -1833,13 +1913,9 @@ async def get_teacher_ics_file(slug: str, teacher: str, request: Request):
             for t in (data.get("teachers_data") or [])
         }
 
-        # Conserver l'origine P1/P2 : le calendrier de l'enseignant mélange les
-        # deux promotions et l'information doit donc voyager avec chaque séance.
-        all_events = []
-        for ev in (data.get("events_p1") or []):
-            all_events.append({**ev, "promo_label": "P1"})
-        for ev in (data.get("events_p2") or []):
-            all_events.append({**ev, "promo_label": "P2"})
+        all_events = [{**ev, "promo_label": p.upper()} for p in promo_keys(data)
+                      for ev in (data.get(f"events_{p}") or [])]
+
 
         events = [
             ev for ev in all_events
@@ -1968,7 +2044,7 @@ async def get_ics_subgroups(slug: str):
     try:
         res = (
             supabase.table("plannings")
-            .select("events_p1, events_p2")
+            .select(EVENT_COLUMNS)
             .ilike("slug", slug)
             .execute()
         )
@@ -1980,7 +2056,7 @@ async def get_ics_subgroups(slug: str):
                 {**item, "url": item["url"].replace("{slug}", slug)}
                 for item in ics_subgroup_options(planning.get(f"events_{promo}") or [], promo)
             ]
-            for promo in ("p1", "p2")
+            for promo in promo_keys(planning)
         }
     except HTTPException:
         raise
@@ -1992,7 +2068,7 @@ async def get_ics_subgroups(slug: str):
 @app.api_route("/ics/{slug}/{group}.ics", methods=["GET", "HEAD"])
 async def get_ics_file(slug: str, group: str, request: Request):
     """Flux historiques P1/P2 et flux optionnels des sous-groupes réels."""
-    match = re.fullmatch(r"(p[12])(?:-(g[12]|sg-[A-Za-z0-9_-]+))?", group, re.I)
+    match = re.fullmatch(r"(p[123])(?:-(g[12]|sg-[A-Za-z0-9_-]+))?", group, re.I)
     if not match:
         raise HTTPException(404, detail="Calendrier inconnu")
     promo = match.group(1).upper()
@@ -2008,7 +2084,7 @@ async def get_ics_file(slug: str, group: str, request: Request):
     try:
         res = (
             supabase.table("plannings")
-            .select(f"events_{promo.lower()}")
+            .select(f"promo_count, events_{promo.lower()}")
             .ilike("slug", slug)
             .execute()
         )
@@ -2016,6 +2092,8 @@ async def get_ics_file(slug: str, group: str, request: Request):
         if not res.data:
             raise HTTPException(404, detail="Planning introuvable")
 
+        if promo.lower() not in promo_keys(res.data[0]):
+            raise HTTPException(404)
         events_json = res.data[0].get(f"events_{promo.lower()}", []) or []
         if subgroup:
             # Ne pas accepter d'URL personnalisées inventées : le groupe doit
@@ -2052,17 +2130,16 @@ async def get_ics_file(slug: str, group: str, request: Request):
         raise HTTPException(500, detail="Erreur interne")
 
 
-
 # --- VUE PUBLIQUE CALENDRIER ---
 
 @app.get("/calendrier/{slug}", response_class=HTMLResponse)
 async def view_calendar(slug: str, request: Request):
-    res = supabase.table("plannings").select("slug, name, year").ilike("slug", slug).execute()
+    res = supabase.table("plannings").select("slug, name, year, promo_count").ilike("slug", slug).execute()
     if not res.data:
         raise HTTPException(404, detail="Planning introuvable")
     p = res.data[0]
     return templates.TemplateResponse(request, "calendar_view.html", {
-        "slug": p["slug"],
+        "promos": promo_keys(p), "slug": p["slug"],
         "planning_name": p["name"],
         "planning_year": p.get("year", ""),
     })
@@ -2153,7 +2230,7 @@ async def api_planner_data(slug: str, request: Request):
             supabase.table("plannings")
             .select(
                 "slug, name, year, "
-                "events_p1, events_p2, "
+                + EVENT_COLUMNS + ", "
                 "maquette_data, teachers_data"
             )
             .ilike("slug", slug)
@@ -2172,8 +2249,8 @@ async def api_planner_data(slug: str, request: Request):
             "slug": data.get("slug"),
             "name": data.get("name"),
             "year": data.get("year"),
-            "events_p1": data.get("events_p1", []) or [],
-            "events_p2": data.get("events_p2", []) or [],
+            **calendar_data(data),
+
             "maquette_data": data.get("maquette_data", []) or [],
             "teachers_data": data.get("teachers_data", []) or [],
         }
@@ -2192,7 +2269,7 @@ async def api_planner_save(slug: str, request: Request):
 
     Le corps JSON peut contenir un ou plusieurs champs parmi :
       - events_p1
-      - events_p2
+      - events_p2 et events_p3 selon la configuration
       - maquette_data
       - teachers_data
 
@@ -2216,7 +2293,7 @@ async def api_planner_save(slug: str, request: Request):
 
     allowed_fields = {
         "events_p1",
-        "events_p2",
+        "events_p2", "events_p3",
         "maquette_data",
         "teachers_data",
     }
@@ -2246,8 +2323,8 @@ async def api_planner_save(slug: str, request: Request):
         # effectuer l'UPDATE avec le slug exact enregistré en base.
         existing = (
             supabase.table("plannings")
-            .select("slug")
-            .ilike("slug", slug)
+            .select("slug, promo_count")
+            .eq("slug", slug)
             .execute()
         )
 
@@ -2258,6 +2335,9 @@ async def api_planner_save(slug: str, request: Request):
             )
 
         real_slug = existing.data[0]["slug"]
+        allowed_events = {f"events_{p}" for p in promo_keys(existing.data[0])}
+        if any(k.startswith("events_") and k not in allowed_events for k in update_data):
+            raise HTTPException(409, "Promotions modifiées, rechargez le planning.")
         update_data["updated_at"] = datetime.now(PARIS_TZ).isoformat()
 
         (
@@ -2295,11 +2375,11 @@ async def api_planner_save(slug: str, request: Request):
 @app.get("/api/events/{slug}/{group}")
 async def api_events(slug: str, group: str):
     group_clean = group.lower()
-    if group_clean not in ["p1", "p2"]:
+    if group_clean not in ["p1", "p2", "p3"]:
         raise HTTPException(404)
     try:
-        res = supabase.table("plannings").select(f"events_{group_clean}").ilike("slug", slug).execute()
-        if not res.data:
+        res = supabase.table("plannings").select(f"promo_count, events_{group_clean}").ilike("slug", slug).execute()
+        if not res.data or group_clean not in promo_keys(res.data[0]):
             raise HTTPException(404)
         return res.data[0].get(f"events_{group_clean}", []) or []
     except HTTPException:
@@ -2326,17 +2406,17 @@ async def api_maquette(slug: str):
 
 @app.get("/api/dashboard-data/{slug}")
 async def api_dashboard_data(slug: str):
-    """Retourne en une seule requête : events_p1, events_p2, maquette_data, teachers_data."""
+    """Retourne les séances des promos actives, la maquette et les enseignants."""
     try:
         res = supabase.table("plannings").select(
-            "events_p1, events_p2, maquette_data, teachers_data"
+            EVENT_COLUMNS + ", maquette_data, teachers_data"
         ).ilike("slug", slug).execute()
         if not res.data:
             raise HTTPException(404)
         d = res.data[0]
         return {
-            "events_p1":     d.get("events_p1", []) or [],
-            "events_p2":     d.get("events_p2", []) or [],
+            **calendar_data(d),
+
             "maquette_data": d.get("maquette_data", []) or [],
             "teachers_data": d.get("teachers_data", []) or [],
         }

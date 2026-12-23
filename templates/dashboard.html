@@ -443,16 +443,8 @@
 
 <!-- ====================== ONGLET EXAMENS ====================== -->
 <div id="panel-exams" class="tab-panel">
-    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:20px;">
-        <div class="panel-card">
-            <h3>Promo P1</h3>
-            <div class="table-scroll"><table class="data-table" id="exams-table-p1"></table></div>
-        </div>
-        <div class="panel-card">
-            <h3>Promo P2</h3>
-            <div class="table-scroll"><table class="data-table" id="exams-table-p2"></table></div>
-        </div>
-    </div>
+    <div id="exam-panels" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px"></div>
+
 </div>
 
 <!-- ====================== ONGLET EXPORTS ====================== -->
@@ -536,7 +528,7 @@
     </div>
 
     <div class="panel-card">
-        <h3>Budget année scolaire (P1 + P2 combinées)</h3>
+        <h3>Budget année scolaire</h3>
         <div class="metrics-row" id="budget-year-metrics"></div>
     </div>
 </div>
@@ -613,9 +605,9 @@
             <div class="field-group" style="margin-bottom:0;">
                 <label class="field-label">Promo</label>
                 <select id="teacher-type-subject-promo" onchange="renderTeacherTypeSubjectTable()">
-                    <option value="ALL">P1 + P2</option>
-                    <option value="P1">P1</option>
-                    <option value="P2">P2</option>
+<option value="ALL">Toutes les promos</option>
+
+
                 </select>
             </div>
             <div class="field-group" style="margin-bottom:0;">
@@ -643,8 +635,11 @@ const ICS_BASE_URL = "https://edt.cesi-tools.workers.dev/";
 // DASHBOARD JS - Port de la logique Streamlit (Mails, Récapitulatifs, Examens, Exports, Maquette)
 // ==========================================================
 
-let DATA = { events_p1: [], events_p2: [], maquette_data: [], teachers_data: [] };
-let ALL_EVENTS_FLAT = [];   // events_p1 + events_p2 avec promo_label
+let DATA = {maquette_data: [], teachers_data: []};
+let PROMOS = ['P1','P2'];
+let ALL_EVENTS_FLAT = [];
+function perPromo(fn){return Object.fromEntries(PROMOS.map(p=>[p,fn(p)]));}
+
 let TEACHERS_SET = new Set();
 let SUBJECTS_SET = new Set();
 let TEACHER_RATES = {};     // { "NOM, Prénom": tarif_horaire }
@@ -687,12 +682,17 @@ async function loadDashboardData() {
         const res = await fetch(`/api/dashboard-data/${encodeURIComponent(SLUG)}`);
         if (!res.ok) throw new Error('fetch failed');
         const data = await res.json();
-        DATA.events_p1 = (data.events_p1 || []).map(ev => ({...ev, startDt: new Date(ev.start), endDt: new Date(ev.end), promo_label: 'P1'}));
-        DATA.events_p2 = (data.events_p2 || []).map(ev => ({...ev, startDt: new Date(ev.start), endDt: new Date(ev.end), promo_label: 'P2'}));
+        PROMOS = Array.from({length:data.promo_count||2}, (_,i)=>'P'+(i+1));
+        for(const p of PROMOS){
+            const key='events_'+p.toLowerCase();
+            DATA[key]=(data[key]||[]).map(ev=>({...ev,startDt:new Date(ev.start),endDt:new Date(ev.end),promo_label:p}));
+            document.getElementById('teacher-type-subject-promo').add(new Option(p,p));
+        }
+
         DATA.maquette_data = data.maquette_data || [];
         DATA.teachers_data = data.teachers_data || [];
 
-        ALL_EVENTS_FLAT = [...DATA.events_p1, ...DATA.events_p2];
+        ALL_EVENTS_FLAT = PROMOS.flatMap(getPromoEvents);
         TEACHERS_SET = new Set();
         SUBJECTS_SET = new Set();
         for (const e of ALL_EVENTS_FLAT) {
@@ -868,10 +868,8 @@ function copyMailPreview() {
 // ONGLET RECAPITULATIFS
 // ==========================================================
 function initStatsTab() {
-    const promos = [];
-    if (DATA.events_p1.length) promos.push('P1');
-    if (DATA.events_p2.length) promos.push('P2');
-    if (promos.length === 0) { promos.push('P1', 'P2'); }
+    const promos = PROMOS;
+
     statsPromo = promos[0] || 'P1';
 
     const pillsWrap = document.getElementById('stats-promo-pills');
@@ -980,7 +978,7 @@ function setStatsMode(mode) {
 }
 
 function getPromoEvents(promo) {
-    return promo === 'P1' ? DATA.events_p1 : DATA.events_p2;
+    return DATA['events_'+promo.toLowerCase()]||[];
 }
 
 function renderStatsSelect(preserveCurrent = true, preferredValue = '') {
@@ -1162,7 +1160,7 @@ function renderTableHTML(headers, rows, rowClassFn) {
 // ONGLET EXAMENS
 // ==========================================================
 function initExamsTab() {
-    const p1Exams = [], p2Exams = [];
+    const exams = perPromo(()=>[]);
     const examEvents = ALL_EVENTS_FLAT.filter(e => e.description && e.description.toUpperCase().includes('EXAMEN'));
     examEvents.sort((a, b) => a.startDt - b.startDt); // ordre chronologique réel, du plus tôt au plus tard
 
@@ -1173,12 +1171,13 @@ function initExamsTab() {
             Matière: e.summary,
             Description: e.description
         };
-        if (e.promo_label === 'P1') p1Exams.push(row);
-        else if (e.promo_label === 'P2') p2Exams.push(row);
+        exams[e.promo_label].push(row);
+
     }
 
-    document.getElementById('exams-table-p1').innerHTML = renderTableHTML(['Date','Horaire','Matière','Description'], p1Exams);
-    document.getElementById('exams-table-p2').innerHTML = renderTableHTML(['Date','Horaire','Matière','Description'], p2Exams);
+    document.getElementById('exam-panels').innerHTML=PROMOS.map(p=>
+        `<div class="panel-card"><h3>Promo ${p}</h3><div class="table-scroll"><table class="data-table">${renderTableHTML(['Date','Horaire','Matière','Description'],exams[p])}</table></div></div>`).join('');
+
 }
 
 // ==========================================================
@@ -1252,8 +1251,8 @@ function downloadIcs(content, filename) {
 function initExportsTab() {
     const wrap = document.getElementById('exports-promo-list');
     let html = '';
-    if (DATA.events_p1.length) html += `<button class="btn-secondary" style="margin:4px 6px 4px 0;" onclick="exportPromoIcs('P1')"><i class="bi bi-download"></i> P1.ics</button>`;
-    if (DATA.events_p2.length) html += `<button class="btn-secondary" style="margin:4px 6px 4px 0;" onclick="exportPromoIcs('P2')"><i class="bi bi-download"></i> P2.ics</button>`;
+    for(const p of PROMOS) html += `<button class="btn-secondary" style="margin:4px" onclick="exportPromoIcs('${p}')"><i class="bi bi-download"></i> ${p}.ics</button>`;
+
     wrap.innerHTML = html || '<p style="color:var(--text-2); font-size:13px;">Aucune donnée disponible.</p>';
 
     const sel = document.getElementById('export-teacher-select');
@@ -1287,10 +1286,8 @@ function generateTeacherIcs() {
 // ONGLET MAQUETTE
 // ==========================================================
 function initMaquetteTab() {
-    const promos = [];
-    if (DATA.events_p1.length) promos.push('P1');
-    if (DATA.events_p2.length) promos.push('P2');
-    if (promos.length === 0) promos.push('P1','P2');
+    const promos = PROMOS;
+
     maquettePromo = promos[0] || 'P1';
 
     const pillsWrap = document.getElementById('maquette-promo-pills');
@@ -1446,10 +1443,8 @@ function setBudgetPromo(promo) {
 }
 
 function initBudgetTab() {
-    const promos = [];
-    if (DATA.events_p1.length) promos.push('P1');
-    if (DATA.events_p2.length) promos.push('P2');
-    if (promos.length === 0) promos.push('P1','P2');
+    const promos = PROMOS;
+
     budgetPromo = promos[0] || 'P1';
 
     const pillsWrap = document.getElementById('budget-promo-pills');
@@ -1464,15 +1459,16 @@ function initBudgetTab() {
 }
 
 function renderBudgetGlobalMetrics() {
-    const totalP1 = DATA.events_p1.reduce((s,ev) => s + seanceAmount(ev), 0);
-    const totalP2 = DATA.events_p2.reduce((s,ev) => s + seanceAmount(ev), 0);
-    const total = totalP1 + totalP2;
+    const amounts = perPromo(p=>getPromoEvents(p).reduce((s,e)=>s+seanceAmount(e),0));
+    const total = Object.values(amounts).reduce((a,b)=>a+b,0);
+
+
     const hoursTotal = ALL_EVENTS_FLAT.reduce((s,ev) => s + durH(ev), 0);
 
     document.getElementById('budget-metrics-global').innerHTML = `
-        <div class="metric-card"><div class="metric-value">${fmtEUR(total)}</div><div class="metric-label">Budget total (P1+P2)</div></div>
-        <div class="metric-card"><div class="metric-value">${fmtEUR(totalP1)}</div><div class="metric-label">Budget P1</div></div>
-        <div class="metric-card"><div class="metric-value">${fmtEUR(totalP2)}</div><div class="metric-label">Budget P2</div></div>
+        <div class="metric-card"><div class="metric-value">${fmtEUR(total)}</div><div class="metric-label">Budget total</div></div>
+        ${PROMOS.map(p=>`<div class="metric-card"><div class="metric-value">${fmtEUR(amounts[p])}</div><div class="metric-label">Budget ${p}</div></div>`).join('')}
+
         <div class="metric-card"><div class="metric-value">${hoursTotal.toFixed(1)} h</div><div class="metric-label">Heures planifiées</div></div>
     `;
 }
@@ -1761,54 +1757,43 @@ function bcalClosePopup() {
     if (overlay) overlay.style.display = 'none';
 }
 
-// ── Budget par mois : ventilation P1 / P2 / total ──
+// Budget mensuel par promo
 function renderBudgetMonthTable() {
-    const monthTotals = {}; // "YYYY-MM" -> { p1, p2, hours, label }
+    const monthTotals = {};
 
     for (const ev of ALL_EVENTS_FLAT) {
         const d = ev.startDt;
         const key = `${d.getFullYear()}-${fmt2(d.getMonth()+1)}`;
         if (!monthTotals[key]) {
             monthTotals[key] = {
-                p1: 0,
-                p2: 0,
+                ...perPromo(()=>0),
+
                 hours: 0,
                 label: `${MONTHS_FR[d.getMonth()+1].charAt(0).toUpperCase()}${MONTHS_FR[d.getMonth()+1].slice(1)} ${d.getFullYear()}`
             };
         }
 
         const amount = seanceAmount(ev);
-        if (ev.promo_label === 'P1') monthTotals[key].p1 += amount;
-        if (ev.promo_label === 'P2') monthTotals[key].p2 += amount;
+        monthTotals[key][ev.promo_label] += amount;
+
         monthTotals[key].hours += durH(ev);
     }
 
     const sortedKeys = Object.keys(monthTotals).sort();
-    const headers = ['Mois', 'Heures', 'Budget P1', 'Budget P2', 'Budget total'];
-    const rowsDisplay = sortedKeys.map(k => {
-        const m = monthTotals[k];
-        return {
-            'Mois': m.label,
-            'Heures': Math.round(m.hours * 100) / 100,
-            'Budget P1': fmtEUR(m.p1),
-            'Budget P2': fmtEUR(m.p2),
-            'Budget total': fmtEUR(m.p1 + m.p2),
-        };
-    });
-
-    // Ligne total année
-    if (rowsDisplay.length) {
-        const totalP1 = sortedKeys.reduce((s,k) => s + monthTotals[k].p1, 0);
-        const totalP2 = sortedKeys.reduce((s,k) => s + monthTotals[k].p2, 0);
-        const totalHours = sortedKeys.reduce((s,k) => s + monthTotals[k].hours, 0);
-        rowsDisplay.push({
-            'Mois': 'TOTAL',
-            'Heures': Math.round(totalHours * 100) / 100,
-            'Budget P1': fmtEUR(totalP1),
-            'Budget P2': fmtEUR(totalP2),
-            'Budget total': fmtEUR(totalP1 + totalP2),
-        });
+    const headers=['Mois','Heures',...PROMOS.map(p=>'Budget '+p),'Budget total'];
+    function budgetRow(label,months){
+        const row={Mois:label,Heures:Math.round(months.reduce((sum,m)=>sum+m.hours,0)*100)/100};
+        let total=0;
+        for(const p of PROMOS){
+            const amount=months.reduce((sum,m)=>sum+m[p],0);
+            row['Budget '+p]=fmtEUR(amount);
+            total+=amount;
+        }
+        row['Budget total']=fmtEUR(total);
+        return row;
     }
+    const rowsDisplay=sortedKeys.map(k=>budgetRow(monthTotals[k].label,[monthTotals[k]]));
+    if(rowsDisplay.length)rowsDisplay.push(budgetRow('TOTAL',Object.values(monthTotals)));
 
     const table = document.getElementById('budget-month-table');
     if (rowsDisplay.length === 0) {
@@ -1849,15 +1834,11 @@ function cfaiMonthlyTotals(events) {
     for (const ev of events) {
         if (!isCampusTeachingEvent(ev)) continue;
         const month = monthKeyFromEvent(ev);
-        if (!months[month]) months[month] = { p1: 0, p2: 0, trainerP1: 0, trainerP2: 0 };
-        const hours = cfaiSessionHours(ev);
-        if (ev.promo_label === 'P1') {
-            months[month].p1 += hours.student;
-            months[month].trainerP1 += hours.trainer;
-        } else if (ev.promo_label === 'P2') {
-            months[month].p2 += hours.student;
-            months[month].trainerP2 += hours.trainer;
-        }
+        if(!months[month])months[month]=Object.fromEntries(PROMOS.flatMap(p=>[[p.toLowerCase(),0],['trainer'+p,0]]));
+        const hours=cfaiSessionHours(ev);
+        months[month][ev.promo_label.toLowerCase()]+=hours.student;
+        months[month]['trainer'+ev.promo_label]+=hours.trainer;
+
     }
     return months;
 }
@@ -1865,30 +1846,19 @@ function cfaiMonthlyTotals(events) {
 function renderCfaiHoursTable() {
     const months = cfaiMonthlyTotals(ALL_EVENTS_FLAT);
     const monthKeys = Object.keys(months).sort();
-    const headers = ['Mois', 'Heures étudiants P1', 'Heures étudiants P2', 'Heures formateurs P1', 'Heures formateurs P2'];
-    const total = { p1: 0, p2: 0, trainerP1: 0, trainerP2: 0 };
-    const roundHours = hours => Math.round(hours * 100) / 100;
-    const rows = monthKeys.map(key => {
-        const m = months[key];
-        total.p1 += m.p1;
-        total.p2 += m.p2;
-        total.trainerP1 += m.trainerP1;
-        total.trainerP2 += m.trainerP2;
-        return {
-            'Mois': monthLabelFromKey(key),
-            'Heures étudiants P1': roundHours(m.p1),
-            'Heures étudiants P2': roundHours(m.p2),
-            'Heures formateurs P1': roundHours(m.trainerP1),
-            'Heures formateurs P2': roundHours(m.trainerP2)
-        };
-    });
-    if (rows.length) rows.push({
-        'Mois': 'TOTAL ANNÉE',
-        'Heures étudiants P1': roundHours(total.p1),
-        'Heures étudiants P2': roundHours(total.p2),
-        'Heures formateurs P1': roundHours(total.trainerP1),
-        'Heures formateurs P2': roundHours(total.trainerP2)
-    });
+    const columns=[...PROMOS.map(p=>['Heures étudiants '+p,p.toLowerCase()]),
+                   ...PROMOS.map(p=>['Heures formateurs '+p,'trainer'+p])];
+    const headers=['Mois',...columns.map(([label])=>label)];
+    function makeRow(label,keys){
+        const row={Mois:label};
+        for(const [name,field] of columns){
+            row[name]=Math.round(keys.reduce((sum,key)=>sum+months[key][field],0)*100)/100;
+        }
+        return row;
+    }
+    const rows=monthKeys.map(k=>makeRow(monthLabelFromKey(k),[k]));
+    if(rows.length) rows.push(makeRow('TOTAL ANNÉE',monthKeys));
+
     document.getElementById('cfai-hours-table').innerHTML = rows.length
         ? renderTableHTML(headers, rows, row => row.Mois === 'TOTAL ANNÉE' ? 'row-total' : '')
         : `<tbody><tr><td><div class="empty-state"><i class="bi bi-inbox"></i>Aucune séance d’enseignement disponible.</div></td></tr></tbody>`;
@@ -1943,7 +1913,7 @@ function teacherTypeRow(label, bucket) {
 function renderTeacherTypeAnalysis() {
     const globalBucket = emptyTeacherTypeBucket();
     const byMonth = {};
-    const byPromo = { P1: emptyTeacherTypeBucket(), P2: emptyTeacherTypeBucket() };
+    const byPromo=perPromo(()=>emptyTeacherTypeBucket());
 
     for (const ev of ALL_EVENTS_FLAT) {
         addEventTeacherType(globalBucket, ev);
@@ -1979,7 +1949,7 @@ function renderTeacherTypeAnalysis() {
         ? renderTableHTML(headers, monthRows)
         : `<tbody><tr><td><div class="empty-state"><i class="bi bi-inbox"></i>Aucune donnée disponible.</div></td></tr></tbody>`;
 
-    const promoRows = ['P1','P2'].filter(p => getPromoEvents(p).length).map(p => teacherTypeRow(p, byPromo[p]));
+    const promoRows = PROMOS.filter(p => getPromoEvents(p).length).map(p => teacherTypeRow(p, byPromo[p]));
     document.getElementById('teacher-type-promo-table').innerHTML = promoRows.length
         ? renderTableHTML(headers, promoRows)
         : `<tbody><tr><td><div class="empty-state"><i class="bi bi-inbox"></i>Aucune donnée disponible.</div></td></tr></tbody>`;
@@ -2090,33 +2060,14 @@ function renderCampusDaysTable() {
     const teachingEvents = ALL_EVENTS_FLAT.filter(isCampusTeachingEvent);
     const months = Array.from(new Set(teachingEvents.map(monthKeyFromEvent))).sort();
 
-    const rows = months.map(monthKey => {
-        const p1Dates = new Set(DATA.events_p1.filter(isCampusTeachingEvent).filter(ev => monthKeyFromEvent(ev) === monthKey).map(eventDateKey));
-        const p2Dates = new Set(DATA.events_p2.filter(isCampusTeachingEvent).filter(ev => monthKeyFromEvent(ev) === monthKey).map(eventDateKey));
-        const globalDates = new Set([...p1Dates, ...p2Dates]);
-        return {
-            'Mois': monthLabelFromKey(monthKey),
-            'P1': p1Dates.size,
-            'P2': p2Dates.size,
-            'Global': globalDates.size,
-        };
-    });
-
-    if (teachingEvents.length) {
-        const allP1 = new Set(DATA.events_p1.filter(isCampusTeachingEvent).map(eventDateKey));
-        const allP2 = new Set(DATA.events_p2.filter(isCampusTeachingEvent).map(eventDateKey));
-        const allGlobal = new Set([...allP1, ...allP2]);
-        rows.push({
-            'Mois': 'TOTAL ANNÉE',
-            'P1': allP1.size,
-            'P2': allP2.size,
-            'Global': allGlobal.size,
-        });
-    }
+    const countDays=events=>new Set(events.map(eventDateKey)).size;
+    const dayRow=(label,evs)=>({Mois:label,...perPromo(p=>countDays(evs.filter(e=>e.promo_label===p))),Global:countDays(evs)});
+    const rows=months.map(k=>dayRow(monthLabelFromKey(k),teachingEvents.filter(e=>monthKeyFromEvent(e)===k)));
+    if(rows.length)rows.push(dayRow('TOTAL ANNÉE',teachingEvents));
 
     const table = document.getElementById('campus-days-table');
     table.innerHTML = rows.length
-        ? renderTableHTML(['Mois','P1','P2','Global'], rows)
+        ? renderTableHTML(['Mois',...PROMOS,'Global'], rows)
         : `<tbody><tr><td><div class="empty-state"><i class="bi bi-inbox"></i>Aucune donnée disponible.</div></td></tr></tbody>`;
 }
 
@@ -2129,31 +2080,19 @@ function isAutonomyEvent(ev) {
 function renderAutonomyHoursTable() {
     const autonomyEvents = ALL_EVENTS_FLAT.filter(isAutonomyEvent);
     const months = Array.from(new Set(autonomyEvents.map(monthKeyFromEvent))).sort();
-    const rows = months.map(monthKey => {
-        const p1 = DATA.events_p1.filter(isAutonomyEvent).filter(ev => monthKeyFromEvent(ev) === monthKey).reduce((s,ev) => s + durH(ev), 0);
-        const p2 = DATA.events_p2.filter(isAutonomyEvent).filter(ev => monthKeyFromEvent(ev) === monthKey).reduce((s,ev) => s + durH(ev), 0);
-        return {
-            'Mois': monthLabelFromKey(monthKey),
-            'P1 (h)': Math.round(p1 * 100) / 100,
-            'P2 (h)': Math.round(p2 * 100) / 100,
-            'Total (h)': Math.round((p1 + p2) * 100) / 100
-        };
-    });
-
-    if (rows.length) {
-        const p1Total = DATA.events_p1.filter(isAutonomyEvent).reduce((s,ev) => s + durH(ev), 0);
-        const p2Total = DATA.events_p2.filter(isAutonomyEvent).reduce((s,ev) => s + durH(ev), 0);
-        rows.push({
-            'Mois': 'TOTAL ANNÉE',
-            'P1 (h)': Math.round(p1Total * 100) / 100,
-            'P2 (h)': Math.round(p2Total * 100) / 100,
-            'Total (h)': Math.round((p1Total + p2Total) * 100) / 100
-        });
+    const sumHours=evs=>Math.round(evs.reduce((s,e)=>s+durH(e),0)*100)/100;
+    function autoRow(label,evs){
+        const row={Mois:label};
+        for(const p of PROMOS)row[p+' (h)']=sumHours(evs.filter(e=>e.promo_label===p));
+        row['Total (h)']=sumHours(evs);
+        return row;
     }
+    const rows=months.map(k=>autoRow(monthLabelFromKey(k),autonomyEvents.filter(e=>monthKeyFromEvent(e)===k)));
+    if(rows.length)rows.push(autoRow('TOTAL ANNÉE',autonomyEvents));
 
     const table = document.getElementById('autonomy-hours-table');
     table.innerHTML = rows.length
-        ? renderTableHTML(['Mois','P1 (h)','P2 (h)','Total (h)'], rows)
+        ? renderTableHTML(['Mois',...PROMOS.map(p=>p+' (h)'),'Total (h)'], rows)
         : `<tbody><tr><td><div class="empty-state"><i class="bi bi-inbox"></i>Aucune heure en autonomie.</div></td></tr></tbody>`;
 }
 
@@ -2190,8 +2129,8 @@ function daysSummaryRow(label, events) {
 
 function renderDaysSummaryTable() {
     const rows = [];
-    if (DATA.events_p1.length) rows.push(daysSummaryRow('P1', DATA.events_p1));
-    if (DATA.events_p2.length) rows.push(daysSummaryRow('P2', DATA.events_p2));
+    for(const p of PROMOS) rows.push(daysSummaryRow(p,getPromoEvents(p)));
+
     if (ALL_EVENTS_FLAT.length) rows.push(daysSummaryRow('Global', ALL_EVENTS_FLAT));
 
     const headers = [

@@ -140,9 +140,9 @@
         <div class="toolbar">
             <div class="toolbar-left">
                 <div id="subgroup-area"><div class="subgroup-tabs" id="subgroup-tabs"></div></div>
-                <div class="group-tabs">
-                    <button type="button" id="promo-p1" class="group-tab active" onclick="switchGroup('p1')">Promo P1</button>
-                    <button type="button" id="promo-p2" class="group-tab" onclick="switchGroup('p2')">Promo P2</button>
+                <div class="group-tabs" id="promo-tabs">
+
+
                 </div>
             </div>
             <div class="toolbar-left">
@@ -191,9 +191,10 @@
             <div class="field"><label>Durée</label><select id="duration-preset" onchange="applyDurationPreset()"><option value="custom">Personnalisée</option><option value="1">1 h</option><option value="1.5">1 h 30</option><option value="2" selected>2 h</option><option value="3">3 h</option><option value="4">4 h</option></select><div id="duration-live" class="duration-live">Durée actuelle : 2 h</div></div>
         </div>
         <div class="field"><label>Date</label><input id="event-date" type="date" onchange="handleDateChange()"></div>
+        <div class="field"><label>Créneaux de la journée</label><div id="slot-options" style="display:flex;flex-wrap:wrap;gap:5px"></div></div>
         <div class="inline">
-            <div class="field"><label>Début</label><input id="event-start" type="time" step="900" onchange="handleStartTimeChange()"></div>
-            <div class="field"><label>Fin</label><input id="event-end" type="time" step="900" onchange="handleEndTimeChange()"></div>
+            <div class="field"><label>Début</label><input id="event-start" type="time" step="60" onchange="handleStartTimeChange()"></div>
+            <div class="field"><label>Fin</label><input id="event-end" type="time" step="60" onchange="handleEndTimeChange()"></div>
         </div>
         <div class="field"><label>Enseignant(s)</label><div id="event-teachers" class="combo-box"><div id="teacher-chips"></div><input id="teacher-search" list="teachers-list" placeholder="Écrire pour chercher un enseignant…" onkeydown="teacherSearchKey(event)" onchange="addTeacherFromInput()"></div><div class="hint">Tapez quelques lettres, choisissez un enseignant existant, puis Entrée. Seuls les enseignants sélectionnés apparaissent.</div></div>
         <div class="field"><label>Salle</label><input id="event-room" list="rooms-list" placeholder="Ex: O001 Acapulco"></div>
@@ -266,15 +267,40 @@ function roundDateToMinutes(date,step=30){const x=new Date(date);x.setMinutes(Ma
 function minutesFromDayStart(d){return (d.getHours()-DAY_START_HOUR)*60+d.getMinutes();}
 function durH(ev){const s=parseLocal(ev.start),e=parseLocal(ev.end);return (s&&e)?Math.max(0,(e-s)/3600000):0;}
 function normalizeText(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();}
-function eventList(promo=currentPromo){return promo==='p1'?DATA.events_p1:DATA.events_p2;}
-function setEventList(promo,list){if(promo==='p1')DATA.events_p1=list;else DATA.events_p2=list;}
+let promos = [];
+function eventList(promo=currentPromo){return DATA['events_'+promo]||[];}
+function setEventList(promo,list){DATA['events_'+promo]=list;}
+function allEvents(){return promos.flatMap(p=>eventList(p));}
+function renderPromos(){
+    document.getElementById('promo-tabs').innerHTML=promos.map(p=>`<button type="button" class="group-tab ${currentPromo===p?'active':''}" onclick="switchGroup('${p}')">Promo ${p.toUpperCase()}</button>`).join('');
+}
+function renderSlots(){
+    const times=DATA.slots_per_day===6
+        ? ['08:30–09:40','09:40–10:50','10:50–12:00','13:30–14:50','14:50–16:10','16:10–17:30']
+        : ['08:30–10:30','10:30–12:00','13:30–15:30','15:30–17:30'];
+    const box=document.getElementById('slot-options');
+    box.replaceChildren();
+    times.forEach((time,i)=>{
+        const btn=document.createElement('button');
+        btn.type='button'; btn.className='btn'; btn.textContent='H'+(i+1)+' · '+time;
+        btn.onclick=()=>{
+            const [a,b]=time.split('–');
+            document.getElementById('event-start').value=a;
+            document.getElementById('event-end').value=b;
+            updateDurationUI();renderEventProgressHint();
+        };
+        box.append(btn);
+    });
+}
+function defaultDuration(d){return DATA.slots_per_day===6?(d.getHours()<12?70:80):120;}
+
 function makeId(){return 'ev_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);}
 function splitSemi(s){return String(s||'').split(';').map(x=>x.trim()).filter(Boolean);}
 function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.style.display='block';setTimeout(()=>{t.style.display='none';},2800);}
 function setStatus(label,cls=''){const el=document.getElementById('save-status');el.textContent=label;el.className='status-pill '+cls;}
 function ensureEventId(ev){if(!ev.id)ev.id=makeId();return ev;}
 function teacherNames(){return Array.from(new Set((DATA.teachers_data||[]).map(t=>t.name).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'fr'));}
-function roomNames(){return Array.from(new Set([...DATA.events_p1,...DATA.events_p2].map(e=>e.room||e.location).filter(Boolean).flatMap(r=>String(r).split('/').map(x=>x.trim()).filter(Boolean)))).sort((a,b)=>a.localeCompare(b,'fr',{numeric:true}));}
+function roomNames(){return Array.from(new Set(allEvents().map(e=>e.room||e.location).filter(Boolean).flatMap(r=>String(r).split('/').map(x=>x.trim()).filter(Boolean)))).sort((a,b)=>a.localeCompare(b,'fr',{numeric:true}));}
 const SUBJECT_PALETTE=[
     {bg:'#eff6ff',border:'#2563eb',text:'#1d4ed8'}, {bg:'#f5f3ff',border:'#7c3aed',text:'#6d28d9'},
     {bg:'#ecfdf5',border:'#059669',text:'#047857'}, {bg:'#fffbeb',border:'#d97706',text:'#b45309'},
@@ -292,8 +318,10 @@ async function init(){
         const res=await fetch(`/api/planner-data/${encodeURIComponent(SLUG)}`);
         if(!res.ok)throw new Error('Chargement impossible');
         DATA=await res.json();
-        DATA.events_p1=(DATA.events_p1||[]).map(e=>{e=ensureEventId(e);e._pending=false;return e;});
-        DATA.events_p2=(DATA.events_p2||[]).map(e=>{e=ensureEventId(e);e._pending=false;return e;});
+        promos=Array.from({length:DATA.promo_count||2},(_,i)=>'p'+(i+1));
+        for(const p of promos)setEventList(p,eventList(p).map(e=>({...ensureEventId(e),_pending:false})));
+        renderPromos();renderSlots();
+
         DATA.maquette_data=DATA.maquette_data||[]; DATA.teachers_data=DATA.teachers_data||[];
         currentDate = findFirstEventDate() || new Date();
         document.getElementById('loading').style.display='none';
@@ -302,11 +330,11 @@ async function init(){
         renderAll();
     }catch(e){document.getElementById('loading').innerHTML=`<div class="danger">Erreur de chargement.</div><div class="hint">${esc(e.message||e)}</div>`;}
 }
-function findFirstEventDate(){const ev=[...DATA.events_p1,...DATA.events_p2].filter(e=>e.start).sort((a,b)=>String(a.start).localeCompare(String(b.start)))[0];return ev?parseLocal(ev.start):null;}
+function findFirstEventDate(){const ev=allEvents().filter(e=>e.start).sort((a,b)=>String(a.start).localeCompare(String(b.start)))[0];return ev?parseLocal(ev.start):null;}
 function renderAll(){renderDatalists();renderSubgroupTabs();renderCalendar();renderProgress();renderMaquetteTable();renderTeachersTable();}
 
 function switchSide(name){document.querySelectorAll('.side-tab').forEach(b=>b.classList.toggle('active',b.dataset.side===name));document.querySelectorAll('.side-section').forEach(s=>s.classList.toggle('active',s.id==='side-'+name));}
-function switchGroup(promo){currentPromo=promo;document.getElementById('promo-p1').classList.toggle('active',promo==='p1');document.getElementById('promo-p2').classList.toggle('active',promo==='p2');currentSubgroup='all';selectedEventId=null;renderSubgroupTabs();renderCalendar();renderProgress();}
+function switchGroup(promo){currentPromo=promo;renderPromos();currentSubgroup='all';selectedEventId=null;renderSubgroupTabs();renderCalendar();renderProgress();}
 function getSubgroups(promo){const s=new Set();for(const ev of eventList(promo))for(const g of (ev.groups||[]))if(g)s.add(g);s.add('G 1');s.add('G 2');return Array.from(s).sort((a,b)=>a.localeCompare(b,'fr',{numeric:true}));}
 function renderSubgroupTabs(){const subgroups=getSubgroups(currentPromo);const area=document.getElementById('subgroup-area');const tabs=document.getElementById('subgroup-tabs');area.style.display='block';let html=`<button type="button" class="subgroup-tab${currentSubgroup==='all'?' active':''}" data-subgroup="all">Tous</button>`;for(const sg of subgroups){html+=`<button type="button" class="subgroup-tab${currentSubgroup===sg?' active':''}" data-subgroup="${esc(sg)}">${esc(sg)}</button>`;}tabs.innerHTML=html;}
 function switchSubgroup(sg){currentSubgroup=sg;selectedEventId=null;renderSubgroupTabs();renderCalendar();renderProgress();}
@@ -366,7 +394,7 @@ function renderMonthView(){
     for(let i=0;i<42;i++){const d=addDays(start,i);const dateKey=isoDate(d);const cls=(d.getMonth()!==currentDate.getMonth()?' other':'')+(dateKey===isoDate(new Date())?' today-cell':'');const evs=eventList(currentPromo).filter(ev=>ev.start&&isoDate(parseLocal(ev.start))===dateKey&&eventMatchesDisplay(ev)).slice(0,4);cells+=`<div class="month-cell${cls}" onclick="monthCellClick(event, '${dateKey}')"><div class="month-num">${d.getDate()}</div>${evs.map(ev=>`<div class="month-event${ev._pending?' pending':''}" data-event-id="${esc(ev.id)}" role="button" tabindex="0" style="${monthEventStyle(ev)}">${esc(ev.summary||'Séance')}</div>`).join('')}${evs.length>=4?'<div class="hint">…</div>':''}</div>`;}
     wrap.innerHTML=`<div class="month-grid"><div class="month-header">${header}</div><div class="month-body">${cells}</div></div>`;
 }
-function monthCellClick(e,dateKey){if(e.target.closest('.month-event'))return;const st=new Date(`${dateKey}T08:30:00`);currentDate=st;openNewEvent(st,addMinutes(st,120));}
+function monthCellClick(e,dateKey){if(e.target.closest('.month-event'))return;const st=new Date(`${dateKey}T08:30:00`);currentDate=st;openNewEvent(st,addMinutes(st,defaultDuration(st)));}
 
 function dayPointerDown(e,dateKey){
     if(e.button!==0||e.target.closest('.calendar-event'))return;e.preventDefault();
@@ -426,8 +454,9 @@ function updateOpenModalTimes(ev){
 function eventCardClick(e,id){e.stopPropagation();selectedEventId=id;const ev=findEventById(id);if(ev)openEditEvent(ev);renderCalendar();}
 function eventCardDblClick(e,id){eventCardClick(e,id);}
 
-function findEventById(id){return DATA.events_p1.find(e=>e.id===id)||DATA.events_p2.find(e=>e.id===id)||null;}
-function findEventPromo(id){if(DATA.events_p1.some(e=>e.id===id))return 'p1';if(DATA.events_p2.some(e=>e.id===id))return 'p2';return currentPromo;}
+function findEventById(id){return allEvents().find(e=>e.id===id)||null;}
+function findEventPromo(id){return promos.find(p=>eventList(p).some(e=>e.id===id))||currentPromo;}
+
 function openOverlay(){document.getElementById('modal-overlay').style.display='block';}
 function closeOverlayIfNone(){if(!document.querySelector('.modal[style*="display: block"]'))document.getElementById('modal-overlay').style.display='none';}
 function closeAllModals(){closeEventModal();closeDataModals();}
@@ -438,8 +467,8 @@ function openMaquetteModal(){renderMaquetteTable();openOverlay();document.getEle
 function openTeachersModal(){renderTeachersTable();openOverlay();document.getElementById('teachers-modal').style.display='block';}
 
 function openNewEvent(start,end){selectedEventId=null;document.getElementById('modal-title').textContent='Nouvelle séance';document.getElementById('delete-event-btn').style.display='none';document.getElementById('event-id').value='';document.getElementById('event-current-promo-label').textContent=currentPromo.toUpperCase();syncEventGroups();document.getElementById('event-group').value=currentSubgroup==='all'?'promo':currentSubgroup;document.getElementById('event-summary').value='';document.getElementById('event-date').value=isoDate(start);document.getElementById('event-start').value=timeStr(start);document.getElementById('event-end').value=timeStr(end);document.getElementById('event-room').value='';document.getElementById('event-description').value='';renderTeacherSelect([]);renderCopiedHelp();updateDurationUI();renderEventProgressHint();openEventModal();}
-function openNewEventFromNow(){let start=roundDateToMinutes(new Date(),30);if(start.getHours()<DAY_START_HOUR||start.getHours()>=DAY_END_HOUR)start.setHours(8,30,0,0);currentDate=start;openNewEvent(start,addMinutes(start,120));renderCalendar();}
-function openEditEvent(ev){const promo=findEventPromo(ev.id);currentPromo=promo;document.getElementById('promo-p1').classList.toggle('active',promo==='p1');document.getElementById('promo-p2').classList.toggle('active',promo==='p2');renderSubgroupTabs();const st=parseLocal(ev.start),en=parseLocal(ev.end);if(st)currentDate=st;document.getElementById('modal-title').textContent='Modifier la séance';document.getElementById('delete-event-btn').style.display='inline-flex';document.getElementById('event-id').value=ev.id;document.getElementById('event-current-promo-label').textContent=promo.toUpperCase();syncEventGroups();document.getElementById('event-group').value=(ev.groups&&ev.groups[0])?ev.groups[0]:'promo';document.getElementById('event-summary').value=ev.summary||'';document.getElementById('event-date').value=st?isoDate(st):'';document.getElementById('event-start').value=st?timeStr(st):'08:30';document.getElementById('event-end').value=en?timeStr(en):'10:30';document.getElementById('event-room').value=ev.room||'';document.getElementById('event-description').value=ev.description||'';renderTeacherSelect(ev.teachers||[]);renderCopiedHelp();updateDurationUI();renderEventProgressHint();openEventModal();}
+function openNewEventFromNow(){let start=roundDateToMinutes(new Date(),30);if(start.getHours()<DAY_START_HOUR||start.getHours()>=DAY_END_HOUR)start.setHours(8,30,0,0);currentDate=start;openNewEvent(start,addMinutes(start,defaultDuration(start)));renderCalendar();}
+function openEditEvent(ev){const promo=findEventPromo(ev.id);currentPromo=promo;renderPromos();renderSubgroupTabs();const st=parseLocal(ev.start),en=parseLocal(ev.end);if(st)currentDate=st;document.getElementById('modal-title').textContent='Modifier la séance';document.getElementById('delete-event-btn').style.display='inline-flex';document.getElementById('event-id').value=ev.id;document.getElementById('event-current-promo-label').textContent=promo.toUpperCase();syncEventGroups();document.getElementById('event-group').value=(ev.groups&&ev.groups[0])?ev.groups[0]:'promo';document.getElementById('event-summary').value=ev.summary||'';document.getElementById('event-date').value=st?isoDate(st):'';document.getElementById('event-start').value=st?timeStr(st):'08:30';document.getElementById('event-end').value=en?timeStr(en):'10:30';document.getElementById('event-room').value=ev.room||'';document.getElementById('event-description').value=ev.description||'';renderTeacherSelect(ev.teachers||[]);renderCopiedHelp();updateDurationUI();renderEventProgressHint();openEventModal();}
 function syncEventGroups(){const sel=document.getElementById('event-group');const old=sel.value||'promo';const groups=['promo',...getSubgroups(currentPromo)];sel.innerHTML=groups.map(g=>`<option value="${esc(g)}">${esc(groupLabel(g))}</option>`).join('');sel.value=groups.includes(old)?old:'promo';}
 function renderTeacherSelect(selected=[]){
     const wrap=document.getElementById('teacher-chips');if(!wrap)return;
@@ -470,13 +499,13 @@ function handleDateChange(){updateDurationUI();renderEventProgressHint();}
 function formToEvent(){const id=document.getElementById('event-id').value||makeId();const summary=document.getElementById('event-summary').value.trim();const date=document.getElementById('event-date').value;const st=document.getElementById('event-start').value;const en=document.getElementById('event-end').value;const group=document.getElementById('event-group').value;return {id,summary,start:`${date}T${st}:00`,end:`${date}T${en}:00`,groups:group&&group!=='promo'?[group]:[],teachers:selectedTeachers(),room:document.getElementById('event-room').value.trim(),description:document.getElementById('event-description').value.trim(),_pending:true};}
 function validateEvent(ev){if(!ev.summary)return 'La matière est obligatoire.';const st=parseLocal(ev.start),en=parseLocal(ev.end);if(!st||!en||en<=st)return 'Les horaires sont invalides.';return null;}
 function saveEventFromModal(){const ev=formToEvent();const err=validateEvent(ev);if(err){showToast(err);return;}const oldPromo=document.getElementById('event-id').value?findEventPromo(ev.id):currentPromo;setEventList(oldPromo,eventList(oldPromo).filter(e=>e.id!==ev.id));setEventList(currentPromo,[...eventList(currentPromo).filter(e=>e.id!==ev.id),ev]);selectedEventId=ev.id;currentDate=parseLocal(ev.start);markEventsDirty();renderAll();renderDatalists();closeEventModal();}
-function deleteCurrentEvent(){const id=document.getElementById('event-id').value;if(!id)return;if(!confirm('Supprimer cette séance ?'))return;DATA.events_p1=DATA.events_p1.filter(e=>e.id!==id);DATA.events_p2=DATA.events_p2.filter(e=>e.id!==id);selectedEventId=null;markEventsDirty();renderAll();closeEventModal();}
+function deleteCurrentEvent(){const id=document.getElementById('event-id').value;if(!id)return;if(!confirm('Supprimer cette séance ?'))return;setEventList(currentPromo,eventList().filter(e=>e.id!==id));selectedEventId=null;markEventsDirty();renderAll();closeEventModal();}
 function copyEventFromModal(){const ev=formToEvent();const err=validateEvent(ev);if(err){showToast(err);return;}copiedEvent={...ev,promo:currentPromo};renderCopiedHelp();showToast('Séance copiée. Sélectionnez un créneau ou utilisez Coller.');}
 function renderCopiedHelp(){const box=document.getElementById('copied-help');if(!copiedEvent){box.style.display='none';return;}box.style.display='block';box.innerHTML=`<div><strong>Séance copiée :</strong> ${esc(copiedEvent.summary)}</div><div class="hint">Elle sera collée sur le créneau sélectionné ou sur la date et l’heure affichées dans cette fenêtre.</div><button class="btn btn-primary btn-sm" style="margin-top:8px;" onclick="pasteCopiedIntoModal()"><i class="bi bi-clipboard-plus"></i> Coller ici</button>`;}
 function pasteCopiedIntoModal(){if(!copiedEvent)return;const date=document.getElementById('event-date').value,start=document.getElementById('event-start').value;if(!date||!start)return;const oldStart=parseLocal(copiedEvent.start),oldEnd=parseLocal(copiedEvent.end);const mins=oldStart&&oldEnd?(oldEnd-oldStart)/60000:120;const st=new Date(`${date}T${start}:00`),en=addMinutes(st,mins);document.getElementById('event-id').value='';document.getElementById('event-summary').value=copiedEvent.summary||'';document.getElementById('event-end').value=timeStr(en);document.getElementById('event-group').value=(copiedEvent.groups&&copiedEvent.groups[0])||'promo';renderTeacherSelect(copiedEvent.teachers||[]);document.getElementById('event-room').value=copiedEvent.room||'';document.getElementById('event-description').value=copiedEvent.description||'';updateDurationUI();renderEventProgressHint();}
-function pasteOnCurrentDate(){if(!copiedEvent){showToast('Aucune séance copiée.');return;}const base=lastSlot?new Date(`${lastSlot.date}T${lastSlot.start}:00`):new Date(currentDate.getFullYear(),currentDate.getMonth(),currentDate.getDate(),8,30);openNewEvent(base,addMinutes(base,120));pasteCopiedIntoModal();}
+function pasteOnCurrentDate(){if(!copiedEvent){showToast('Aucune séance copiée.');return;}const base=lastSlot?new Date(`${lastSlot.date}T${lastSlot.start}:00`):new Date(currentDate.getFullYear(),currentDate.getMonth(),currentDate.getDate(),8,30);openNewEvent(base,addMinutes(base,defaultDuration(base)));pasteCopiedIntoModal();}
 function duplicateNextWeek(){const ev=formToEvent();const err=validateEvent(ev);if(err){showToast(err);return;}const st=addDays(parseLocal(ev.start),7),en=addDays(parseLocal(ev.end),7);ev.id=makeId();ev.start=`${isoDate(st)}T${timeStr(st)}:00`;ev.end=`${isoDate(en)}T${timeStr(en)}:00`;ev._pending=true;setEventList(currentPromo,[...eventList(currentPromo),ev]);selectedEventId=ev.id;currentDate=st;markEventsDirty();renderAll();closeEventModal();}
-window.addEventListener('keydown',e=>{const typing=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName);if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='c'&&selectedEventId){const ev=findEventById(selectedEventId);if(ev){copiedEvent={...ev,promo:findEventPromo(ev.id)};renderCopiedHelp();showToast('Séance copiée.');}}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='v'&&copiedEvent){e.preventDefault();pasteOnCurrentDate();}if((e.key==='Backspace'||e.key==='Delete')&&selectedEventId&&!typing){const ev=findEventById(selectedEventId);if(ev&&confirm('Supprimer cette séance ?')){DATA.events_p1=DATA.events_p1.filter(x=>x.id!==selectedEventId);DATA.events_p2=DATA.events_p2.filter(x=>x.id!==selectedEventId);selectedEventId=null;markEventsDirty();renderAll();}}if(e.key==='Escape')closeAllModals();});
+window.addEventListener('keydown',e=>{const typing=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName);if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='c'&&selectedEventId){const ev=findEventById(selectedEventId);if(ev){copiedEvent={...ev,promo:findEventPromo(ev.id)};renderCopiedHelp();showToast('Séance copiée.');}}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='v'&&copiedEvent){e.preventDefault();pasteOnCurrentDate();}if((e.key==='Backspace'||e.key==='Delete')&&selectedEventId&&!typing){const ev=findEventById(selectedEventId);if(ev&&confirm('Supprimer cette séance ?')){setEventList(currentPromo,eventList().filter(e=>e.id!==selectedEventId));selectedEventId=null;markEventsDirty();renderAll();}}if(e.key==='Escape')closeAllModals();});
 
 function targetForSubject(subject){const m=(DATA.maquette_data||[]).find(x=>normalizeText(x.subject)===normalizeText(subject));return Number(m?.total||0);}
 function hoursBySubject(promo=currentPromo,group=currentSubgroup,extraEvent=null,excludeId=null){
@@ -501,7 +530,7 @@ function renderEventProgressHint(){const subject=document.getElementById('event-
 
 function markEventsDirty(){dirtyEvents=true;setStatus('Séances non enregistrées','dirty');}
 function cleanForSave(list){return (list||[]).map(ev=>{const e={...ev};delete e._pending;return e;});}
-async function saveEvents(){try{setStatus('Enregistrement…');const p1=cleanForSave(DATA.events_p1),p2=cleanForSave(DATA.events_p2);const res=await fetch(`/api/planner-save/${encodeURIComponent(SLUG)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({events_p1:p1,events_p2:p2})});if(!res.ok)throw new Error(await res.text());DATA.events_p1=p1.map(e=>{e._pending=false;return e;});DATA.events_p2=p2.map(e=>{e._pending=false;return e;});dirtyEvents=false;setStatus('À jour','saved');renderAll();showToast('Séances enregistrées.');}catch(e){setStatus('Erreur','dirty');showToast('Erreur pendant l’enregistrement des séances.');}}
+async function saveEvents(){try{setStatus('Enregistrement…');const payload=Object.fromEntries(promos.map(p=>['events_'+p,cleanForSave(eventList(p))]));const res=await fetch(`/api/planner-save/${encodeURIComponent(SLUG)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});if(!res.ok)throw new Error(await res.text());for(const p of promos)setEventList(p,payload['events_'+p].map(e=>({...e,_pending:false})));dirtyEvents=false;setStatus('À jour','saved');renderAll();showToast('Séances enregistrées.');}catch(e){setStatus('Erreur','dirty');showToast('Erreur pendant l’enregistrement des séances.');}}
 window.addEventListener('beforeunload',e=>{if(dirtyEvents){e.preventDefault();e.returnValue='';}});
 
 function renderMaquetteTable(){const rows=DATA.maquette_data||[];document.getElementById('maquette-table').innerHTML=`<thead><tr><th>Matière</th><th>Total</th><th>CM/TD</th><th>TP</th><th>Autonomie</th><th>Examen</th><th>Coeff.</th><th>Enseignants</th><th>UE</th><th>Commentaire</th><th></th></tr></thead><tbody>`+rows.map((r,i)=>`<tr><td><input value="${esc(r.subject||'')}" oninput="editMaquette(${i},'subject',this.value)"></td><td><input type="number" step="0.25" value="${esc(r.total??'')}" oninput="editMaquette(${i},'total',this.value)"></td><td><input type="number" step="0.25" value="${esc(r.cm_td??'')}" oninput="editMaquette(${i},'cm_td',this.value)"></td><td><input type="number" step="0.25" value="${esc(r.tp??'')}" oninput="editMaquette(${i},'tp',this.value)"></td><td><input type="number" step="0.25" value="${esc(r.autonomie??'')}" oninput="editMaquette(${i},'autonomie',this.value)"></td><td><input type="number" step="0.25" value="${esc(r.examen??'')}" oninput="editMaquette(${i},'examen',this.value)"></td><td><input type="number" step="0.01" value="${esc(r.coeff??'')}" oninput="editMaquette(${i},'coeff',this.value)"></td><td><input value="${esc((r.teachers||[]).join('; '))}" oninput="editMaquette(${i},'teachers',this.value)"></td><td><input value="${esc(r.ue||'')}" oninput="editMaquette(${i},'ue',this.value)"></td><td><input value="${esc(r.comment||'')}" oninput="editMaquette(${i},'comment',this.value)"></td><td><button class="btn btn-danger btn-sm" onclick="removeMaquetteRow(${i})"><i class="bi bi-trash"></i></button></td></tr>`).join('')+'</tbody>';}

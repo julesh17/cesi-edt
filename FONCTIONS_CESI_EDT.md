@@ -1,3 +1,5 @@
+Voir [INSTALLATION.md](INSTALLATION.md) pour les formats et la gestion. Les exemples à deux promos se généralisent aux onglets détectés par `edt_sheets`.
+
 # Répertoire des fonctions de CESI-EDT
 
 Ce document décrit les fonctions présentes dans `api/main.py`, leur rôle, leurs dépendances et leur enchaînement dans les principaux parcours de l'application.
@@ -196,6 +198,8 @@ Recherche les lignes correspondant aux créneaux horaires.
 H1
 H2
 H3
+H4
+H5 et H6 en mode six créneaux
 ```
 
 ### Appelée par
@@ -211,7 +215,7 @@ Fonction principale d'analyse d'une feuille d'emploi du temps.
 ### Entrées
 
 - contenu binaire du fichier Excel ;
-- nom de la feuille, généralement `EDT P1` ou `EDT P2`.
+- nom de la feuille, `EDT P1`, `EDT P2` ou `EDT P3`.
 
 ### Traitements
 
@@ -502,7 +506,7 @@ Convertit la désignation Opus/FNG en cible interne.
 ### Exemples
 
 ```text
-Groupe session complète -> P1 et P2
+Groupe session complète -> toutes les promos présentes
 Promo 1 Groupe 2        -> P1 / G 2
 Promo 2                  -> toute la P2
 ```
@@ -691,7 +695,7 @@ Vérifie qu'un créneau PDF se situe dans la période du calendrier.
 
 ## `inject_rooms_into_events(events_p1, events_p2, room_entries)`
 
-Associe les salles extraites du PDF aux séances de P1 et P2.
+Associe les salles extraites du PDF aux séances de toutes les promos présentes.
 
 ### Principe
 
