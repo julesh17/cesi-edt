@@ -1658,7 +1658,7 @@ async def database_error(request, exc):
     return HTMLResponse("Erreur interne de l’application EDT.", status_code=500)
 
 @app.get("/", response_class=HTMLResponse)
-async def home(request: Request, filter: str = "all"):
+async def home(request: Request, filter: str = "my"):
     user = get_current_user(request)
     if not user:
         return RedirectResponse(url="/login", status_code=303)
@@ -1776,7 +1776,7 @@ async def create_calendar(request: Request):
 async def manage(slug: str, action: str, request: Request):
     user = require_authenticated_user_for_api(request)
     form = await request.form()
-    rows = supabase.table("plannings").select("creator, name").eq("slug",slug).execute().data
+    rows = supabase.table("plannings").select("name").eq("slug",slug).execute().data
     if not rows:
         raise HTTPException(404, "Planning introuvable")
     if not has_current_schema():
@@ -1788,8 +1788,6 @@ async def manage(slug: str, action: str, request: Request):
         else:
             favorites.delete().eq("username",user).eq("slug",slug).execute()
     else:
-        if rows[0]["creator"] != user:
-            raise HTTPException(403, "Action réservée au créateur.")
         table = supabase.table("plannings")
         if action == "delete":
             if form.get("confirmation") != rows[0]["name"]:
@@ -1800,8 +1798,10 @@ async def manage(slug: str, action: str, request: Request):
             query = table.update(dict(changes, updated_at=datetime.now(PARIS_TZ).isoformat()))
         else:
             raise HTTPException(404)
-        query.eq("slug",slug).eq("creator",user).execute()
-    return RedirectResponse("/?filter=archives" if action=="archive" else "/",status_code=303)
+        query.eq("slug",slug).execute()
+    if getattr(request, "headers", {}).get("accept") == "application/json":
+        return {"ok": True}
+    return RedirectResponse("/?filter=archives" if action=="archive" else "/?filter=all",status_code=303)
 
 
 @app.post("/upload/{slug}")

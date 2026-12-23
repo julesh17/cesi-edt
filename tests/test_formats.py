@@ -93,17 +93,18 @@ def test_manage():
     manage('favorite','bob')
     manage('unfavorite','bob')
     assert db['planning_favorites']==[dict(username='alice',slug='stable')]
-    for action in ('archive','restore','edit','delete'):
-        with pytest.raises(m.HTTPException) as error:
-            manage(action,'bob',confirmation='CPI')
-        assert error.value.status_code==403
-    manage('archive')
+    with pytest.raises(m.HTTPException) as error:
+        manage('archive', None)
+    assert error.value.status_code == 401
+    # Bob gère la promotion créée par Alice, sans devenir son créateur.
+    manage('archive','bob')
     assert row['archived']
-    manage('restore')
+    manage('restore','bob')
     assert not row['archived']
-    manage('edit',promo_name='A2',school_year='2027',slots_per_day='6',analytical_code='A72',manager_name='Jules')
+    manage('edit','bob',promo_name='A2',school_year='2027',slots_per_day='6',analytical_code='A72',manager_name='Jules')
     assert row['slug']=='stable' and row['name']=='A2' and row['slots_per_day']==6
+    assert row['creator']=='alice'
     with pytest.raises(m.HTTPException):
-        manage('delete',confirmation='CPI')
-    manage('delete',confirmation='A2')
+        manage('delete','bob',confirmation='CPI')
+    manage('delete','bob',confirmation='A2')
     assert not db['plannings']

@@ -24,13 +24,13 @@ Pour vérifier le rétablissement, ouvrir /login, se connecter, puis contrôler 
 
 ## Utilisation
 
-- Les plannings existants démarrent avec 4 créneaux et 2 promos. Une nouvelle fiche a aussi deux promos jusqu’au premier import. Le créateur peut modifier le format dans « Gérer la promotion ». Le changement de format laisse les heures déjà enregistrées intactes.
+- Les plannings existants démarrent avec 4 créneaux et 2 promos. Une nouvelle fiche a aussi deux promos jusqu’au premier import. Tout utilisateur connecté peut modifier le format via la roue dentée. Le changement de format laisse les heures déjà enregistrées intactes.
 - L’import remplace toutes les séances et détermine les promos par les onglets consécutifs EDT P1 à EDT P3, même sans séance. Chaque semaine doit contenir H1 à H4 ou H1 à H6. Une promo omise est retirée avec ses séances et son flux. Enregistrer le classeur après recalcul des dates dans Excel. Les salles sont conservées si les dates, heures et groupes restent compatibles.
 - Le classeur fourni reste en P1 avec deux demi-groupes. H1 et H2 gardent le contenu du matin. H4 et H5 reprennent les anciennes H3 et H4. H3 et H6 sont libres pour de nouveaux cours, sauf les mentions de vacances, jours fériés, rattrapages et périodes en entreprise reprises du créneau précédent. Vérifier les durées des cours et des examens avant diffusion. L’onglet Examens P1 indépendant reste celui du modèle d’origine.
 - Les plages proposées sont 08h30–09h40, 09h40–10h50, 10h50–12h00, 13h30–14h50, 14h50–16h10 et 16h10–17h30. Les horaires du classeur font foi lors de l’import. Les boutons H1 à H6 dans le planificateur sont des raccourcis modifiables pour chaque séance.
-- Le créateur peut renommer, changer l’année, renseigner un code analytique et un responsable, archiver et restaurer. Le nom du responsable est un champ de recherche sans effet sur les droits. Le créateur reste recherchable. Les fiches historiques sans créateur demandent une attribution en base pour accéder à la gestion.
+- Tout utilisateur connecté peut renommer, changer l’année, renseigner un code analytique et un responsable, archiver et restaurer. Le nom du responsable est un champ de recherche sans effet sur les droits. Le créateur reste recherchable. Les fiches sans créateur sont accessibles dans « Toutes les promos ».
 - L’archivage masque la fiche dans les vues actives et conserve les abonnements. La suppression exige la saisie du nom exact et retire définitivement la fiche, ses données et les favoris associés. Le renommage conserve les URL.
-- Les favoris sont personnels. Le filtre « Toutes, archives incluses » étend la recherche aux fiches archivées. On peut combiner plusieurs termes indépendamment de la casse et des accents.
+- Les favoris sont personnels. « Mes promos » regroupe les fiches créées avec le compte connecté. Dans chaque onglet, l’étoile à côté de la recherche filtre les favoris et la boîte d’archives affiche les fiches archivées. On peut combiner plusieurs termes indépendamment de la casse et des accents.
 
 ## Vérification hors production
 

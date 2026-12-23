@@ -199,6 +199,60 @@
         }
         .delay-1 { animation-delay: 0.1s; }
         .delay-2 { animation-delay: 0.2s; }
+        .create-strip,.promo-tools,.promo-heading,.icons,.segments,.search-field{display:flex;align-items:center;gap:10px}
+        .create-strip{flex-wrap:wrap;padding:22px 24px}
+        .create-strip h2{font-size:19px;font-weight:650;letter-spacing:-.4px;margin:0 auto 0 0}
+        .create-strip .promo-name{flex:1 1 215px;max-width:330px}
+        .create-strip .promo-year{width:180px}
+        .options-row{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;width:100%;margin-top:8px}
+        .options-row label,dialog label{font-size:13px;font-weight:600;color:#51515b}
+        .options-row input,.options-row select,dialog input,dialog select{margin-top:6px}
+        .promo-tools{margin:28px 0 20px;flex-wrap:wrap}
+        .segments{background:#e8e8ed;padding:4px;border-radius:14px;gap:2px;margin-right:auto}
+        .segments button,.icon-button{border:0;background:transparent;color:#62626c}
+        .segments button{font-size:14px;font-weight:550;padding:8px 18px;border-radius:10px;transition:background .15s}
+        .segments button[aria-pressed=true]{color:#1d1d1f;background:#fff;box-shadow:0 1px 5px #0001}
+        .icon-button{display:inline-grid;place-items:center;flex:none;width:38px;height:38px;border-radius:12px;font-size:18px}
+        .icon-button:hover,.icon-button[aria-pressed=true]{background:#e7f2ff;color:#0066c9}
+        .star[aria-pressed=true]{color:#d58b00;background:#fff6dd}
+        .search-field{padding:0 14px;background:white;border-radius:14px;border:1px solid #e1e1e6;color:#767681;flex:0 1 370px}
+        .search-field input{padding:11px 0;font-size:14px;border:0;outline:none;background:transparent;width:100%;min-width:0}
+        .search-field:focus-within{box-shadow:0 0 0 3px #0071e324;border-color:var(--accent)}
+        .promo-heading{align-items:flex-start;justify-content:space-between}
+        .promo-heading h3{font-size:20px;letter-spacing:-.5px;font-weight:700;overflow-wrap:anywhere;line-height:1.28;margin:5px 0 0}
+        .icons{gap:2px}
+        .promo-meta{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 5px;font-size:12px;color:#686875}
+        .promo-meta span{padding:4px 8px;border-radius:7px;background:#f4f4f7;overflow-wrap:anywhere}
+        .promo-meta .code{background:#eef6ff;color:#0062bd}
+        .promo-meta .archived{background:#fff2db;color:#925600}
+        .promo-updated{font-size:12px;color:#74747e;margin-top:12px}
+        .card-actions{gap:6px}
+        .card-actions a{justify-content:center;flex:1 1 auto;padding:8px;font-size:12px}
+        .card-body-clean{padding-top:18px}
+        .card-apple:hover{transform:translateY(-2px)}
+        dialog{color:inherit;border:0;border-radius:22px;width:min(460px,94vw);max-height:90dvh;padding:26px;box-shadow:0 20px 70px #0002}
+        dialog::backdrop{background:rgba(20,25,38,.3);backdrop-filter:blur(5px)}
+        dialog h2{font-size:21px;font-weight:700;letter-spacing:-.4px;margin:0}
+        dialog .form-select,.options-row .form-select{border-radius:12px;font-size:14px;padding-block:10px}
+        dialog .secondary{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #eee;margin-top:20px;padding-top:16px}
+        dialog .btn-link{text-decoration:none;font-size:14px;padding:5px 0}
+        dialog .danger-zone{margin-top:14px;padding:14px;background:#fff4f3;border-radius:12px}
+        .icon-button:focus-visible,.segments button:focus-visible{outline:3px solid #76b8ff}
+        @media(max-width:991px){
+            .create-strip h2{width:100%;margin-bottom:5px}
+            .create-strip .promo-name{max-width:none}
+            .segments{margin-right:0}
+            .search-field{flex:1 1 240px}
+        }
+        @media(max-width:767px){
+            .segments{width:100%}.segments button{flex:1;padding:8px 4px}
+            .promo-tools{gap:6px}.search-field{flex:1 1 0;min-width:0}
+            .create-strip{padding:18px;gap:8px}.create-strip .promo-name{flex-basis:100%}
+            .create-strip .promo-year{flex:1;min-width:0;width:0}
+            .options-row{grid-template-columns:1fr}
+            .card-header-clean,.card-body-clean{padding:18px}
+        }
+        [hidden]{display:none!important}
     </style>
 </head>
 <body>
@@ -257,38 +311,36 @@
     </div>
     {% endif %}
 
-    <div class="card card-apple mb-5 fade-in-up">
-        <div class="card-body-clean d-flex flex-column flex-md-row align-items-center justify-content-between p-4">
-            <div class="mb-3 mb-md-0">
-                <h5 class="fw-bold mb-1">Nouveau Planning</h5>
-                <p class="text-muted small mb-0">Ajoutez une nouvelle promotion pour gérer son planning et générer des liens ICS.</p>
-            </div>
-<form action="/create" method="post" class="d-grid gap-2 w-100" style="max-width:620px;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))">
-                <input type="text" name="promo_name" class="form-control form-control-apple"
-                       placeholder="Nom (ex: FISA 29 S3E A4)" required>
-                <input type="text" name="school_year" class="form-control form-control-apple"
-                       placeholder="Année (ex: 2025-2026)" style="max-width: 200px;" required>
-{% if not legacy %}<input class="form-control" name="analytical_code" placeholder="Code analytique (facultatif)" aria-label="Code analytique" value="">
-<input class="form-control" name="manager_name" placeholder="Nom du responsable" aria-label="Responsable" value="">
-<select class="form-select" name="slots_per_day" aria-label="Créneaux par jour">
-{% for n in [4,6] %}<option value="{{ n }}" >{{ n }} créneaux par jour</option>{% endfor %}
-</select>{% else %}<small>Mode historique · 4 créneaux, P1 et P2</small>{% endif %}
-                <button type="submit" class="btn btn-primary-apple text-nowrap">
-                    <i class="bi bi-plus-lg"></i> Créer
-                </button>
-            </form>
+    <form class="card-apple create-strip fade-in-up" action="/create" method="post">
+        <h2>Nouveau planning{% if legacy %}<small class="d-block text-secondary fw-normal mt-1" style="font-size:12px">Mode historique · 4 créneaux</small>{% endif %}</h2>
+        <input class="form-control form-control-apple promo-name" name="promo_name" placeholder="Nom de la promo" aria-label="Nom de la promo" required>
+        <input class="form-control form-control-apple promo-year" name="school_year" placeholder="Année scolaire" aria-label="Année scolaire" required>
+        {% if not legacy %}
+        <button type="button" class="icon-button" id="more" title="Options de création" aria-label="Options de création" aria-expanded="false" aria-controls="extra"><i class="bi bi-three-dots"></i></button>
+        {% endif %}
+        <button type="submit" class="btn btn-primary-apple text-nowrap"><i class="bi bi-plus-lg"></i> Créer</button>
+        {% if not legacy %}
+        <div class="options-row" id="extra" hidden>
+            <label>Créneaux par jour<select class="form-select" name="slots_per_day"><option value="4">4 créneaux</option><option value="6">6 créneaux</option></select></label>
+            <label>Code analytique<input class="form-control form-control-apple" name="analytical_code" placeholder="Facultatif"></label>
+            <label>Responsable<input class="form-control form-control-apple" name="manager_name" placeholder="Facultatif"></label>
         </div>
-    </div>
+        {% endif %}
+    </form>
 
-<h3 class="section-title mb-3">Promotions</h3>
-<div class="d-flex flex-wrap gap-2 mb-4 align-items-center">
-<input id="search" type="search" class="form-control form-control-apple" style="flex:1 1 320px" aria-label="Rechercher une promotion" placeholder="Nom, code analytique, année, responsable, créateur…">
-<select id="scope" class="form-select w-auto" aria-label="Afficher">
-{% for key,label in [('all','Toutes les actives'),('my','Mes promos'),('favorites','★ Favoris'),('archives','Archives'),('any','Toutes, archives incluses')] %}
-{% if not legacy or key in ["my","all"] %}<option value="{{ key }}" {% if current_filter == key %}selected{% endif %}>{{ label }}</option>{% endif %}
-{% endfor %}
-</select><span id="results" class="small text-muted" role="status"></span>
-</div>
+    <div class="promo-tools">
+        <div class="segments" role="group" aria-label="Promotions">
+            <button type="button" data-tab="my" aria-pressed="{{ 'true' if current_filter=='my' else 'false' }}">Mes promos</button>
+            <button type="button" data-tab="all" aria-pressed="{{ 'false' if current_filter=='my' else 'true' }}">Toutes les promos</button>
+        </div>
+        <label class="search-field"><i class="bi bi-search"></i><input id="search" type="search" placeholder="Rechercher une promo…" aria-label="Nom, année, code analytique, responsable ou créateur"></label>
+        {% if not legacy %}
+        <button class="icon-button star" id="stars" type="button" aria-label="Filtrer les favoris" title="Filtrer les favoris" aria-pressed="false"><i class="bi bi-star"></i></button>
+        <button class="icon-button" id="archives" type="button" aria-label="Afficher les archives" title="Afficher les archives" aria-pressed="false"><i class="bi bi-archive"></i></button>
+        {% endif %}
+    </div>
+    <div id="results" role="status" class="text-center text-secondary py-5" hidden></div>
+    <div id="feedback" role="alert" class="alert alert-danger" hidden></div>
 
     <div class="row">
         {% for p in plannings %}
@@ -297,54 +349,57 @@
  data-my="{{ 1 if p.creator == user else 0 }}" data-favorite="{{ 1 if p.favorite else 0 }}" data-archive="{{ 1 if p.archived else 0 }}">
             <div class="card card-apple h-100">
 
-                <div class="card-header-clean d-flex justify-content-between align-items-start">
-                    <div>
-                        <h4 class="fw-bold mb-0 text-uppercase" style="letter-spacing: -0.5px;">{{ p.name }}</h4>
-                        <div class="d-flex gap-2 mt-1">
-                            <span class="badge-year d-inline-block">{{ p.year }}</span>
-                            <span class="badge-year d-inline-block" title="Créateur">
-                                <i class="bi bi-person-fill"></i> {{ p.creator or 'Non renseigné' }}
-                            </span>
+                <div class="card-header-clean">
+                    <div class="promo-heading">
+                        <h3>{{ p.name }}</h3>
+                        {% if not legacy %}
+                        <div class="icons">
+                            {% set star_title = 'Retirer des favoris' if p.favorite else 'Ajouter aux favoris' %}
+                            <button type="button" class="icon-button star" data-toggle-star="/manage/{{ p.slug }}/" title="{{ star_title }}" aria-label="{{ star_title }}" aria-pressed="{{ 'true' if p.favorite else 'false' }}"><i class="bi bi-star{{ '-fill' if p.favorite else '' }}"></i></button>
+                            <button type="button" class="icon-button" data-settings="settings-{{ loop.index }}" title="Réglages" aria-label="Réglages de {{ p.name }}"><i class="bi bi-gear"></i></button>
                         </div>
+                        {% endif %}
                     </div>
-                    <div class="text-end">
-                        <small class="d-block text-muted" style="font-size: 10px; font-weight: 600; text-transform: uppercase;">Mise à jour</small>
-                        <small class="text-success fw-bold" style="font-size: 12px;">
-                            {% if p.updated_at %}
-                                {{ p.updated_at[8:10] }}/{{ p.updated_at[5:7] }}
-                                <span class="text-muted fw-normal">{{ p.updated_at[11:16] }}</span>
-                            {% else %}
-                                --/--
-                            {% endif %}
-                        </small>
+                    <div class="promo-meta">
+                        <span>{{ p.year }}</span>
+                        {% if p.analytical_code %}<span class="code">{{ p.analytical_code }}</span>{% endif %}
+                        {% if p.manager_name or p.creator %}<span title="Créateur · {{ p.creator or 'Non renseigné' }}"><i class="bi bi-person"></i> {{ p.manager_name or p.creator }}</span>{% endif %}
+                        {% if p.archived %}<span class="archived">Archivée</span>{% endif %}
                     </div>
                 </div>
-
+                {% if not legacy %}
+                <dialog id="settings-{{ loop.index }}" aria-labelledby="title-{{ loop.index }}">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h2 id="title-{{ loop.index }}">Réglages de la promo</h2>
+                        <button class="icon-button" type="button" aria-label="Fermer" onclick="this.closest('dialog').close()"><i class="bi bi-x-lg"></i></button>
+                    </div>
+                    <form method="post" action="/manage/{{ p.slug }}/edit" class="d-grid gap-3" data-manage>
+                        <label>Nom<input class="form-control form-control-apple" name="promo_name" value="{{ p.name }}" required></label>
+                        <label>Année scolaire<input class="form-control form-control-apple" name="school_year" value="{{ p.year }}" required></label>
+                        <label>Créneaux par jour<select class="form-select" name="slots_per_day">
+                            {% for n in [4,6] %}<option value="{{ n }}" {% if p.slots_per_day == n %}selected{% endif %}>{{ n }} créneaux</option>{% endfor %}
+                        </select></label>
+                        <label>Code analytique<input class="form-control form-control-apple" name="analytical_code" placeholder="Facultatif" value="{{ p.analytical_code or '' }}"></label>
+                        <label>Responsable<input class="form-control form-control-apple" name="manager_name" placeholder="Facultatif" value="{{ p.manager_name or '' }}"></label>
+                        <button class="btn btn-primary-apple">Enregistrer</button>
+                    </form>
+                    <div class="secondary">
+                        <form method="post" action="/manage/{{ p.slug }}/{{ 'restore' if p.archived else 'archive' }}" data-manage>
+                            <button class="btn btn-link"><i class="bi bi-archive me-1"></i>{{ 'Désarchiver' if p.archived else 'Archiver' }}</button>
+                        </form>
+                        <button type="button" class="btn btn-link text-danger" onclick="this.parentElement.nextElementSibling.hidden=false">Supprimer…</button>
+                    </div>
+                    <form hidden class="danger-zone" action="/manage/{{ p.slug }}/delete" method="post" data-manage>
+                        <label>Recopie « {{ p.name }} » pour supprimer définitivement la promo, ses séances et ses liens ICS.
+                            <input class="form-control" name="confirmation" autocomplete="off" required>
+                        </label>
+                        <button class="btn btn-sm btn-danger mt-2">Confirmer la suppression</button>
+                    </form>
+                    <p class="text-danger small mt-2 mb-0" role="alert"></p>
+                </dialog>
+                {% endif %}
                 <div class="card-body-clean">
-<div class="d-flex align-items-center gap-2 mb-3">
-{% if not legacy %}<form method="post" action="/manage/{{ p.slug }}/{{ 'unfavorite' if p.favorite else 'favorite' }}">
-<button class="btn btn-sm btn-outline-primary" title="{{ 'Retirer des favoris' if p.favorite else 'Ajouter aux favoris' }}" aria-pressed="{{ 'true' if p.favorite else 'false' }}">{{ '★ Favori' if p.favorite else '☆ Favori' }}</button></form>{% endif %}
-<span class="small">{{ p.slots_per_day or 4 }} créneaux / jour{% if p.archived %} · Archivée{% endif %}</span></div>
-{% if p.analytical_code or p.manager_name %}<p class="small">{{ p.analytical_code or '' }}{% if p.manager_name %} · Responsable {{ p.manager_name }}{% endif %}</p>{% endif %}
-{% if not legacy and user == p.creator %}
-<details class="mb-3"><summary class="small fw-bold text-primary">Gérer la promotion</summary>
-<form method="post" action="/manage/{{ p.slug }}/edit" class="d-grid gap-2 my-3">
-<label>Nom<input class="form-control" name="promo_name" value="{{ p.name }}" required></label>
-<label>Année<input class="form-control" name="school_year" value="{{ p.year }}" required></label>
-<input class="form-control" name="analytical_code" placeholder="Code analytique (facultatif)" aria-label="Code analytique" value="{{ p.analytical_code or '' }}">
-<input class="form-control" name="manager_name" placeholder="Nom du responsable" aria-label="Responsable" value="{{ p.manager_name or '' }}">
-<select class="form-select" name="slots_per_day" aria-label="Créneaux par jour">
-{% for n in [4,6] %}<option value="{{ n }}" {% if p.slots_per_day == n %}selected{% endif %}>{{ n }} créneaux par jour</option>{% endfor %}
-</select>
-<small>Le format s’applique au prochain import et aux raccourcis du planificateur. Les séances existantes gardent leurs horaires.</small>
-<button class="btn btn-primary btn-sm">Enregistrer</button></form>
-<form action="/manage/{{ p.slug }}/{{ 'restore' if p.archived else 'archive' }}" method="post"><button class="btn btn-sm btn-outline-secondary">{{ 'Désarchiver' if p.archived else 'Archiver' }}</button></form>
-<details class="mt-3"><summary class="small text-danger">Supprimer définitivement</summary>
-<form action="/manage/{{ p.slug }}/delete" method="post" class="d-grid gap-2 my-2">
-<label class="small">Les séances et les liens ICS seront supprimés. Recopiez « {{ p.name }} » pour confirmer.
-<input class="form-control" name="confirmation" autocomplete="off" required></label>
-<button class="btn btn-danger btn-sm">Confirmer la suppression</button></form></details>
-</details>{% endif %}
+
 {% for n in range(1,(p.promo_count or 2)+1) %}
                     <div class="mb-3">
                         <label class="small text-muted fw-bold mb-1 d-block" style="font-size: 11px;">GROUPE P{{ n }}</label>
@@ -409,46 +464,105 @@
                             <i class="bi bi-speedometer2"></i> Tableau de bord
                         </a>
                     </div>
-
+                    {% if p.updated_at %}<div class="promo-updated">Mis à jour le {{ p.updated_at[8:10] }}/{{ p.updated_at[5:7] }} à {{ p.updated_at[11:16] }}</div>{% endif %}
                 </div>
             </div>
         </div>
         {% endfor %}
     </div>
 
-    {% if not plannings %}
-    <div class="text-center py-5 text-muted fade-in-up delay-2">
-        <i class="bi bi-calendar-x" style="font-size: 3rem; opacity: 0.3;"></i>
-        <p class="mt-3">Aucun planning pour le moment.</p>
-        {% if current_filter == 'my' %}
-        <p class="small">Vous n'avez créé aucun emploi du temps.</p>
-        {% endif %}
-    </div>
-    {% endif %}
-
 </div>
-
 <script>
-    // Comme dans le calendrier et le tableau de bord, les noms des groupes
-    const searchBox = document.getElementById('search'), scope = document.getElementById('scope');
+    const searchBox = document.getElementById('search');
+    const tabs = [...document.querySelectorAll('[data-tab]')];
+    const cards = [...document.querySelectorAll('[data-card]')];
+    const stars = document.getElementById('stars'), archives = document.getElementById('archives');
+    const query = new URLSearchParams(location.search);
+    const pressed = button => button?.getAttribute('aria-pressed') === 'true';
+    function toggle(button, value) {
+        if(!button) return;
+        button.setAttribute('aria-pressed',String(value));
+        if(button.classList.contains('star')) button.querySelector('i').className=value?'bi bi-star-fill':'bi bi-star';
+    }
+    toggle(stars, query.get('stars')==='1' || query.get('filter')==='favorites');
+    toggle(archives, query.get('archives')==='1' || query.get('filter')==='archives');
+    document.getElementById('more')?.addEventListener('click',function(){
+        const extra=document.getElementById('extra');
+        extra.hidden=!extra.hidden;
+        this.setAttribute('aria-expanded',String(!extra.hidden));
+    });
+
     function normalizeSearch(s) {
         return s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
     }
     function filterCards(){
-        const words = normalizeSearch(searchBox.value).split(/ +/);
-        let count = 0;
-        for(const card of document.querySelectorAll('[data-card]')){
-            const d = card.dataset, archived = d.archive === '1';
-            const allow = {any:true,archives:archived,all:!archived,my:!archived && d.my==='1',favorites:!archived && d.favorite==='1'};
-            const value=normalizeSearch(d.search);
-            card.hidden = !allow[scope.value] || !words.every(w=>value.includes(w));
+        const mine=pressed(tabs[0]), words=normalizeSearch(searchBox.value).split(/ +/);
+        let count=0;
+        for(const card of cards){
+            const d=card.dataset;
+            card.hidden=(mine && d.my!=='1') || (pressed(stars) && d.favorite!=='1')
+                || pressed(archives)!==(d.archive==='1') || !words.every(w=>normalizeSearch(d.search).includes(w));
             if(!card.hidden) count++;
         }
-        document.getElementById('results').textContent=count ? count+' résultat'+(count>1?'s':'') : 'Aucun résultat';
+        const empty=document.getElementById('results');
+        empty.hidden=count>0;
+        empty.textContent=searchBox.value?'Aucune promotion trouvée.':pressed(archives)?'Aucune promotion archivée.':pressed(stars)?'Aucun favori dans cet onglet.':mine?'Tu n’as encore créé aucune promotion.':'Aucune promotion pour le moment.';
+        if(archives) archives.title=archives.ariaLabel=pressed(archives)?'Afficher les promos actives':'Afficher les archives';
     }
+    function syncFilters(){
+        const url=new URL(location.href);
+        url.searchParams.set('filter',pressed(tabs[0])?'my':'all');
+        for(const [key,btn] of [['archives',archives],['stars',stars]]){
+            if(pressed(btn))url.searchParams.set(key,'1');else url.searchParams.delete(key);
+        }
+        history.replaceState(null,'',url);
+        filterCards();
+    }
+    tabs.forEach(tab=>tab.onclick=()=>{tabs.forEach(t=>toggle(t,t===tab));syncFilters();});
+    for(const btn of [stars,archives])if(btn)btn.onclick=()=>{toggle(btn,!pressed(btn));syncFilters();};
     searchBox.addEventListener('input',filterCards);
-    scope.addEventListener('change',filterCards);
     filterCards();
+
+    async function manage(url,body){
+        const res=await fetch(url,{method:'POST',headers:{Accept:'application/json'},body});
+        const data=await res.json().catch(()=>({}));
+        if(!res.ok || !data.ok)throw new Error(data.detail||'Enregistrement impossible. Vérifie ta connexion.');
+    }
+    for(const btn of document.querySelectorAll('[data-toggle-star]')){
+        btn.onclick=async()=>{
+            const next=!pressed(btn), feedback=document.getElementById('feedback');
+            btn.disabled=true;feedback.hidden=true;
+            try{
+                await manage(btn.dataset.toggleStar+(next?'favorite':'unfavorite'));
+                toggle(btn,next);
+                btn.title=btn.ariaLabel=next?'Retirer des favoris':'Ajouter aux favoris';
+                const card=btn.closest('[data-card]');
+                card.dataset.favorite=next?'1':'0';
+                const list=card.parentElement;
+                for(const item of [...cards].sort((a,b)=>b.dataset.favorite-a.dataset.favorite))list.append(item);
+                filterCards();
+            }catch(err){feedback.textContent=err.message;feedback.hidden=false;}
+            finally{btn.disabled=false;}
+        };
+    }
+    for(const btn of document.querySelectorAll('[data-settings]')){
+        const dialog=document.getElementById(btn.dataset.settings);
+        btn.onclick=()=>dialog.showModal();
+        dialog.onclose=()=>{
+            dialog.querySelectorAll('form').forEach(f=>f.reset());
+            dialog.querySelector('.danger-zone').hidden=true;
+            dialog.querySelector('[role=alert]').textContent='';
+        };
+    }
+    for(const form of document.querySelectorAll('[data-manage]')){
+        form.onsubmit=async e=>{
+            e.preventDefault();
+            const btn=form.querySelector('button');
+            btn.disabled=true;
+            try{await manage(form.action,new FormData(form));location.reload();}
+            catch(err){form.closest('dialog').querySelector('[role=alert]').textContent=err.message;btn.disabled=false;}
+        };
+    }
 
     document.querySelectorAll('form[data-excel]').forEach(form=>{
         form.addEventListener('submit',async e=>{
