@@ -46,6 +46,9 @@ class Table:
         self.conditions = {}
         self.action = 'select'
 
+    def limit(self, n):
+        return self
+
     def select(self, fields):
         return self
 

@@ -1,3 +1,17 @@
+# Rétablissement sur Vercel
+
+Pour remplacer la version H1–H6 en panne, mettre à jour uniquement `api/main.py` et `templates/index.html` ou déployer cette archive complète. Aucun script SQL à lancer pour ce dépannage.
+
+Si la migration a échoué avant toute modification des tables EDT, le code reprend la clé publiable historique du projet EDT et fonctionne en mode 4 créneaux, P1 et P2. Le mode historique masque les options qui nécessitent les nouvelles colonnes et refuse les imports incompatibles. Les accès publics à la base restent ceux de l’ancien projet. Prévoir la migration sécurisée après rétablissement.
+
+Si la migration a déjà retiré les droits de la clé publique, définir SUPABASE_SERVICE_ROLE_KEY dans les variables privées de production du projet Vercel avant le redéploiement. Ne jamais placer cette clé dans le dépôt. Utiliser uniquement une clé du projet correspondant à SUPABASE_URL.
+
+Définir SESSION_SECRET avec une valeur aléatoire privée et stable. En son absence, le serveur dérive une clé de session distincte de la clé serveur si celle-ci est disponible. Sans les deux variables, chaque instance génère sa propre clé temporaire et un changement d’instance peut nécessiter une nouvelle connexion.
+
+Pour vérifier le rétablissement, ouvrir /login, se connecter, puis contrôler une fiche existante et son URL ICS. Le test tests/test_vercel.py lance le vrai SDK Supabase dans un processus neuf et simule les réponses de la base.
+
+---
+
 # Mise à jour CESI EDT
 
 ## Installer sur Vercel et Supabase

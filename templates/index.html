@@ -268,11 +268,11 @@
                        placeholder="Nom (ex: FISA 29 S3E A4)" required>
                 <input type="text" name="school_year" class="form-control form-control-apple"
                        placeholder="Année (ex: 2025-2026)" style="max-width: 200px;" required>
-<input class="form-control" name="analytical_code" placeholder="Code analytique (facultatif)" aria-label="Code analytique" value="">
+{% if not legacy %}<input class="form-control" name="analytical_code" placeholder="Code analytique (facultatif)" aria-label="Code analytique" value="">
 <input class="form-control" name="manager_name" placeholder="Nom du responsable" aria-label="Responsable" value="">
 <select class="form-select" name="slots_per_day" aria-label="Créneaux par jour">
 {% for n in [4,6] %}<option value="{{ n }}" >{{ n }} créneaux par jour</option>{% endfor %}
-</select>
+</select>{% else %}<small>Mode historique · 4 créneaux, P1 et P2</small>{% endif %}
                 <button type="submit" class="btn btn-primary-apple text-nowrap">
                     <i class="bi bi-plus-lg"></i> Créer
                 </button>
@@ -285,7 +285,7 @@
 <input id="search" type="search" class="form-control form-control-apple" style="flex:1 1 320px" aria-label="Rechercher une promotion" placeholder="Nom, code analytique, année, responsable, créateur…">
 <select id="scope" class="form-select w-auto" aria-label="Afficher">
 {% for key,label in [('all','Toutes les actives'),('my','Mes promos'),('favorites','★ Favoris'),('archives','Archives'),('any','Toutes, archives incluses')] %}
-<option value="{{ key }}" {% if current_filter == key %}selected{% endif %}>{{ label }}</option>
+{% if not legacy or key in ["my","all"] %}<option value="{{ key }}" {% if current_filter == key %}selected{% endif %}>{{ label }}</option>{% endif %}
 {% endfor %}
 </select><span id="results" class="small text-muted" role="status"></span>
 </div>
@@ -322,11 +322,11 @@
 
                 <div class="card-body-clean">
 <div class="d-flex align-items-center gap-2 mb-3">
-<form method="post" action="/manage/{{ p.slug }}/{{ 'unfavorite' if p.favorite else 'favorite' }}">
-<button class="btn btn-sm btn-outline-primary" title="{{ 'Retirer des favoris' if p.favorite else 'Ajouter aux favoris' }}" aria-pressed="{{ 'true' if p.favorite else 'false' }}">{{ '★ Favori' if p.favorite else '☆ Favori' }}</button></form>
+{% if not legacy %}<form method="post" action="/manage/{{ p.slug }}/{{ 'unfavorite' if p.favorite else 'favorite' }}">
+<button class="btn btn-sm btn-outline-primary" title="{{ 'Retirer des favoris' if p.favorite else 'Ajouter aux favoris' }}" aria-pressed="{{ 'true' if p.favorite else 'false' }}">{{ '★ Favori' if p.favorite else '☆ Favori' }}</button></form>{% endif %}
 <span class="small">{{ p.slots_per_day or 4 }} créneaux / jour{% if p.archived %} · Archivée{% endif %}</span></div>
 {% if p.analytical_code or p.manager_name %}<p class="small">{{ p.analytical_code or '' }}{% if p.manager_name %} · Responsable {{ p.manager_name }}{% endif %}</p>{% endif %}
-{% if user == p.creator %}
+{% if not legacy and user == p.creator %}
 <details class="mb-3"><summary class="small fw-bold text-primary">Gérer la promotion</summary>
 <form method="post" action="/manage/{{ p.slug }}/edit" class="d-grid gap-2 my-3">
 <label>Nom<input class="form-control" name="promo_name" value="{{ p.name }}" required></label>

@@ -29,21 +29,43 @@ def log_msg(msg: str):
     print(f"[LOG VERCEL] {msg}")
 
 import secrets
-SUPABASE_URL = os.getenv("SUPABASE_URL", "https://dlxqgelylxcakrmbkyun.supabase.co")
-SUPABASE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
-if os.getenv("VERCEL") and not (SUPABASE_KEY and os.getenv("SESSION_SECRET")):
-    raise RuntimeError("Configurer SUPABASE_SERVICE_ROLE_KEY et SESSION_SECRET sur Vercel")
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+import hmac
+from functools import lru_cache
 
+DEFAULT_URL = "https://dlxqgelylxcakrmbkyun.supabase.co"
+SUPABASE_URL = (os.getenv("SUPABASE_URL") or DEFAULT_URL).strip().rstrip("/")
+SERVER_KEY = (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+PUBLIC_KEY = (os.getenv("SUPABASE_PUBLISHABLE_KEY") or os.getenv("SUPABASE_ANON_KEY") or "").strip()
+if not PUBLIC_KEY and SUPABASE_URL == DEFAULT_URL:
+    # Clé publiable du projet EDT historique, jamais utilisée pour signer les sessions.
+    PUBLIC_KEY = "sb_publishable_mgjSTslsZ_ObnIRxCL10AQ_ix5NSBpz"
+SUPABASE_KEY = SERVER_KEY or PUBLIC_KEY
+SESSION_KEY = (os.getenv("SESSION_SECRET") or "").strip()
+if not SESSION_KEY and SERVER_KEY:
+    SESSION_KEY = hmac.digest(SERVER_KEY.encode(), b"cesi-edt/session/v1", "sha256").hex()
+if not SESSION_KEY:
+    SESSION_KEY = secrets.token_hex(32)
+    log_msg("SESSION_SECRET absent : sessions limitées à cette instance.")
 
+@lru_cache(maxsize=1)
+def database_client():
+    if not SUPABASE_KEY:
+        raise HTTPException(503, "Configurer la clé Supabase du projet EDT.")
+    return create_client(SUPABASE_URL, SUPABASE_KEY)
+
+class Database:
+    def table(self, name):
+        return database_client().table(name)
+
+supabase = Database()
 app = FastAPI()
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-templates = Jinja2Templates(directory="templates")
+templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "..", "templates"))
 
 app.add_middleware(
     SessionMiddleware,
-    secret_key=os.getenv("SESSION_SECRET") or secrets.token_hex(32),
+    secret_key=SESSION_KEY,
     same_site="lax",
     https_only=True
 )
@@ -1593,6 +1615,48 @@ def edt_sheets(names):
     return [sheets[i] for i in sorted(sheets)]
 
 
+# La base antérieure à la migration contient seulement les deux listes P1/P2.
+NEW_FIELDS = {"slots_per_day", "promo_count", "events_p3", "analytical_code", "manager_name", "archived"}
+
+def read_plannings(fields, slug=None, exact=False):
+    """Réessayer uniquement les lectures dont une colonne nouvelle manque."""
+    def query(columns):
+        q = supabase.table("plannings").select(columns)
+        if slug is None:
+            q = q.order("name")
+        else:
+            q = q.eq("slug", slug) if exact else q.ilike("slug", slug)
+        return q.execute()
+    try:
+        return query(fields)
+    except Exception as exc:
+        if str(getattr(exc, "code", "")) not in {"42703", "PGRST204"}:
+            raise
+        columns = [c.strip() for c in fields.split(",")]
+        if not NEW_FIELDS.intersection(columns):
+            raise
+        legacy = [c for c in columns if c not in NEW_FIELDS]
+        result = query(", ".join(legacy) or "slug")
+        for row in result.data:
+            row["_legacy"] = True
+        return result
+
+def has_current_schema():
+    try:
+        supabase.table("plannings").select("promo_count, slots_per_day, events_p3").limit(1).execute()
+        return True
+    except Exception as exc:
+        if str(getattr(exc, "code", "")) in {"42703", "PGRST204"}:
+            return False
+        raise
+
+@app.exception_handler(Exception)
+async def database_error(request, exc):
+    if str(getattr(exc, "code", "")) in {"42501", "PGRST301", "PGRST205", "42P01"}:
+        return HTMLResponse("Accès à la base EDT indisponible. Vérifiez le projet Supabase et la clé serveur dans Vercel.",status_code=503)
+    log_msg("Erreur non gérée : "+type(exc).__name__)
+    return HTMLResponse("Erreur interne de l’application EDT.", status_code=500)
+
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request, filter: str = "all"):
     user = get_current_user(request)
@@ -1600,8 +1664,9 @@ async def home(request: Request, filter: str = "all"):
         return RedirectResponse(url="/login", status_code=303)
 
     fields = "slug, name, year, updated_at, creator, analytical_code, manager_name, archived, slots_per_day, promo_count"
-    plannings = convert_updated_at(supabase.table("plannings").select(fields).order("name").execute().data)
-    favorites = {r["slug"] for r in supabase.table("planning_favorites").select("slug").eq("username",user).execute().data}
+    plannings = convert_updated_at(read_plannings(fields).data)
+    legacy = plannings[0].get("_legacy", False) if plannings else not has_current_schema()
+    favorites = set() if legacy else {r["slug"] for r in supabase.table("planning_favorites").select("slug").eq("username",user).execute().data}
     for p in plannings:
         p["favorite"] = p["slug"] in favorites
     plannings.sort(key=lambda p: not p["favorite"])
@@ -1610,7 +1675,7 @@ async def home(request: Request, filter: str = "all"):
     return templates.TemplateResponse(request, "index.html", {
         "user": user,
         "plannings": plannings,
-        "current_filter": filter
+        "legacy": legacy, "current_filter": filter
     })
 
 
@@ -1695,6 +1760,10 @@ def metadata(form):
 async def create_calendar(request: Request):
     user = require_authenticated_user_for_api(request)
     data = metadata(await request.form())
+    if not has_current_schema():
+        if data["slots_per_day"] != 4 or data["analytical_code"] or data["manager_name"]:
+            raise HTTPException(409, "Migration EDT requise pour ces options.")
+        data = {k: data[k] for k in ("name", "year")}
     slug = re.sub(r"[^a-z0-9-]+", "-", (data["name"]+"-"+data["year"]).lower()).strip("-")
     if not slug:
         slug = secrets.token_hex(8)
@@ -1710,6 +1779,8 @@ async def manage(slug: str, action: str, request: Request):
     rows = supabase.table("plannings").select("creator, name").eq("slug",slug).execute().data
     if not rows:
         raise HTTPException(404, "Planning introuvable")
+    if not has_current_schema():
+        raise HTTPException(409, "Gestion avancée disponible après la migration EDT.")
     if action in ("favorite", "unfavorite"):
         favorites = supabase.table("planning_favorites")
         if action == "favorite":
@@ -1746,10 +1817,7 @@ async def upload_excel(slug: str, request: Request, file: UploadFile = File(...)
     # en cas d'échec, on n'écrase rien afin de ne pas perdre les salles.
     try:
         existing_res = (
-            supabase.table("plannings")
-            .select(EVENT_COLUMNS)
-            .eq("slug", slug)
-            .execute()
+            read_plannings(EVENT_COLUMNS, slug, exact=True)
         )
 
         if not existing_res.data:
@@ -1773,8 +1841,11 @@ async def upload_excel(slug: str, request: Request, file: UploadFile = File(...)
     except Exception as exc:
         raise HTTPException(422,"Classeur Excel illisible.") from exc
 
+    legacy = existing_planning.get("_legacy", False)
+    if legacy and len(sheets) != 2:
+        raise HTTPException(409, "La base actuelle attend EDT P1 et EDT P2. Import annulé sans modification.")
     slots = existing_planning.get("slots_per_day") or 4
-    updates = {f"events_p{i}": [] for i in (1,2,3)}
+    updates = {} if legacy else {"promo_count": len(sheets), "events_p2": [], "events_p3": []}
     for index, sheet in enumerate(sheets,1):
         field = f"events_p{index}"
         events = parse_sheet_to_events_json(content, sheet, slots)
@@ -1786,7 +1857,7 @@ async def upload_excel(slug: str, request: Request, file: UploadFile = File(...)
 
     try:
         supabase.table("plannings").update({
-            **updates, "promo_count": len(sheets),
+            **updates,
 
             "maquette_data": maquette_data,
             "teachers_data": teachers_data,
@@ -1827,10 +1898,7 @@ async def inject_rooms_from_opus(
             )
 
         result = (
-            supabase.table("plannings")
-            .select(EVENT_COLUMNS)
-            .ilike("slug", slug)
-            .execute()
+            read_plannings(EVENT_COLUMNS, slug)
         )
 
         if not result.data:
@@ -1857,7 +1925,7 @@ async def inject_rooms_from_opus(
             .update({
                 "events_p1": inject_result["events_p1"],
                 "events_p2": inject_result["events_p2"],
-                "events_p3": inject_result["events_p3"],
+                **({} if current.get("_legacy") else {"events_p3": inject_result["events_p3"]}),
                 "updated_at": datetime.now(PARIS_TZ).isoformat(),
             })
             .eq("slug", slug)
@@ -1899,10 +1967,7 @@ async def get_teacher_ics_file(slug: str, teacher: str, request: Request):
     """Flux ICS public et stable d'un enseignant, utilisable en abonnement calendrier."""
     try:
         res = (
-            supabase.table("plannings")
-            .select(EVENT_COLUMNS + ", teachers_data")
-            .ilike("slug", slug)
-            .execute()
+            read_plannings(EVENT_COLUMNS + ", teachers_data", slug)
         )
         if not res.data:
             raise HTTPException(404, detail="Planning introuvable")
@@ -2043,10 +2108,7 @@ async def get_ics_subgroups(slug: str):
     """Liste légère des liens par groupe, générée à l'ouverture des options ICS."""
     try:
         res = (
-            supabase.table("plannings")
-            .select(EVENT_COLUMNS)
-            .ilike("slug", slug)
-            .execute()
+            read_plannings(EVENT_COLUMNS, slug)
         )
         if not res.data:
             raise HTTPException(404, detail="Planning introuvable")
@@ -2083,10 +2145,7 @@ async def get_ics_file(slug: str, group: str, request: Request):
 
     try:
         res = (
-            supabase.table("plannings")
-            .select(f"promo_count, events_{promo.lower()}")
-            .ilike("slug", slug)
-            .execute()
+            read_plannings(f"promo_count, events_{promo.lower()}", slug)
         )
 
         if not res.data:
@@ -2134,7 +2193,7 @@ async def get_ics_file(slug: str, group: str, request: Request):
 
 @app.get("/calendrier/{slug}", response_class=HTMLResponse)
 async def view_calendar(slug: str, request: Request):
-    res = supabase.table("plannings").select("slug, name, year, promo_count").ilike("slug", slug).execute()
+    res = read_plannings("slug, name, year, promo_count", slug)
     if not res.data:
         raise HTTPException(404, detail="Planning introuvable")
     p = res.data[0]
@@ -2227,14 +2286,7 @@ async def api_planner_data(slug: str, request: Request):
 
     try:
         res = (
-            supabase.table("plannings")
-            .select(
-                "slug, name, year, "
-                + EVENT_COLUMNS + ", "
-                "maquette_data, teachers_data"
-            )
-            .ilike("slug", slug)
-            .execute()
+            read_plannings("slug, name, year, " + EVENT_COLUMNS + ", " "maquette_data, teachers_data", slug)
         )
 
         if not res.data:
@@ -2322,10 +2374,7 @@ async def api_planner_save(slug: str, request: Request):
         # Retrouver le slug avec une recherche insensible à la casse, puis
         # effectuer l'UPDATE avec le slug exact enregistré en base.
         existing = (
-            supabase.table("plannings")
-            .select("slug, promo_count")
-            .eq("slug", slug)
-            .execute()
+            read_plannings("slug, promo_count", slug, exact=True)
         )
 
         if not existing.data:
@@ -2378,7 +2427,7 @@ async def api_events(slug: str, group: str):
     if group_clean not in ["p1", "p2", "p3"]:
         raise HTTPException(404)
     try:
-        res = supabase.table("plannings").select(f"promo_count, events_{group_clean}").ilike("slug", slug).execute()
+        res = read_plannings(f"promo_count, events_{group_clean}", slug)
         if not res.data or group_clean not in promo_keys(res.data[0]):
             raise HTTPException(404)
         return res.data[0].get(f"events_{group_clean}", []) or []
@@ -2408,9 +2457,7 @@ async def api_maquette(slug: str):
 async def api_dashboard_data(slug: str):
     """Retourne les séances des promos actives, la maquette et les enseignants."""
     try:
-        res = supabase.table("plannings").select(
-            EVENT_COLUMNS + ", maquette_data, teachers_data"
-        ).ilike("slug", slug).execute()
+        res = read_plannings(EVENT_COLUMNS + ", maquette_data, teachers_data", slug)
         if not res.data:
             raise HTTPException(404)
         d = res.data[0]
